@@ -33,6 +33,7 @@ THIRD_PARTY_APPS = [
     'rest_framework_simplejwt.token_blacklist',
 ]
 CUSTOM_APPS = [
+    'cart',
     'core',
     'products',
     'users',
