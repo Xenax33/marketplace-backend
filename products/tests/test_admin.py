@@ -137,3 +137,15 @@ class TestCategoryAdmin:
         ]
         assert shown in slugs
         assert hidden not in slugs
+
+
+class TestProductImageAdmin:
+    def test_changelist_has_no_n_plus_one(self, admin_client):
+        url = reverse('admin:products_productimage_changelist')
+        ProductImageFactory()
+        queries_with_one = count_queries(admin_client, url)
+
+        ProductImageFactory.create_batch(5)
+        queries_with_six = count_queries(admin_client, url)
+
+        assert queries_with_six == queries_with_one

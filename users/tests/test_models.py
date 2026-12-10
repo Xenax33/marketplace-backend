@@ -2,7 +2,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from users.models import User
-from users.tests.factories import UserFactory
+from users.tests.factories import AddressFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -52,6 +52,15 @@ class TestUserClean:
         user.clean()
 
         assert user.email == stored
+
+
+class TestAddressStr:
+    def test_shows_name_street_and_city(self):
+        address = AddressFactory.build(
+            full_name='Saad Akbar', line1='12 Mall Road', city='Lahore'
+        )
+
+        assert str(address) == 'Saad Akbar, 12 Mall Road, Lahore'
 
 
 class TestUserValidateUnique:
