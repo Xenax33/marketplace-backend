@@ -9,12 +9,6 @@ pytestmark = pytest.mark.django_db
 STRONG_PASSWORD = 'Marketplace-2026!'
 
 
-@pytest.fixture
-def admin_client(client):
-    client.force_login(UserFactory(is_staff=True, is_superuser=True))
-    return client
-
-
 class TestUserAdmin:
     def test_created_user_is_phone_verified(self, admin_client):
         response = admin_client.post(
