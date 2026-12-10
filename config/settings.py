@@ -34,6 +34,7 @@ THIRD_PARTY_APPS = [
 ]
 CUSTOM_APPS = [
     'core',
+    'listings',
     'users',
 ]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
