@@ -76,7 +76,7 @@ class Listing(BaseModel):
     objects = SoftDeleteManager.from_queryset(ListingQuerySet)()
     all_objects = models.Manager.from_queryset(ListingQuerySet)()
 
-    soft_delete_cascade = ('images',)
+    soft_delete_cascade = ('images', 'cart_items')
 
     def __str__(self):
         return self.title
