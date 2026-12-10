@@ -1,0 +1,385 @@
+from decimal import Decimal
+
+import pytest
+from core.tests.fakes import FAKE_PUBLIC_ID
+from django.urls import reverse
+from rest_framework import status
+
+from products.models import Product, ProductImage
+from products.serializers import MAX_PRODUCT_IMAGES
+from products.tests.factories import (
+    CategoryFactory,
+    ProductFactory,
+    ProductImageFactory,
+)
+from users.tests.factories import UserFactory
+
+pytestmark = pytest.mark.django_db
+
+HIDDEN = Product.Status.HIDDEN
+SOLD_OUT = Product.Status.SOLD_OUT
+PRODUCT_LIST_URL = reverse('product_list')
+MY_PRODUCTS_URL = reverse('my_product_list_create')
+CREATE_PAYLOAD = {
+    'title': 'iPhone 15 Pro, 256 GB',
+    'description': 'Barely used, comes with the original box.',
+    'price': '899.00',
+    'quantity': 1,
+    'condition': 'used',
+    'city': 'Lahore',
+    'category': 'mobile-phones',
+}
+
+
+def product_url(product):
+    return reverse('product_detail', args=[product.pk])
+
+
+def my_product_url(product):
+    return reverse('my_product_detail', args=[product.pk])
+
+
+def images_url(product):
+    return reverse('my_product_image_create', args=[product.pk])
+
+
+def image_url(image):
+    return reverse(
+        'my_product_image_detail', args=[image.product_id, image.pk]
+    )
+
+
+def result_ids(response):
+    return [product['id'] for product in response.data['results']]
+
+
+class TestCategoryList:
+    def test_lists_categories_by_name_without_pagination(self, api_client):
+        response = api_client.get(reverse('category_list'))
+
+        assert response.status_code == status.HTTP_200_OK
+        names = [category['name'] for category in response.data]
+        assert names == sorted(names)
+        assert {'name': 'Books', 'slug': 'books'} in response.data
+
+    def test_excludes_deleted_categories(self, api_client):
+        CategoryFactory(name='Retired', slug='retired').soft_delete()
+
+        response = api_client.get(reverse('category_list'))
+
+        assert 'retired' not in [
+            category['slug'] for category in response.data
+        ]
+
+
+class TestProductBrowse:
+    def test_shows_only_active_products_of_visible_sellers(self, api_client):
+        active = ProductFactory()
+        ProductFactory(status=HIDDEN)
+        ProductFactory(quantity=0)
+        ProductFactory().soft_delete()
+        ProductFactory(seller=UserFactory(is_active=False))
+        deleted_seller = UserFactory()
+        ProductFactory(seller=deleted_seller)
+        deleted_seller.soft_delete()
+
+        response = api_client.get(PRODUCT_LIST_URL)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert result_ids(response) == [active.pk]
+
+    def test_orders_newest_first(self, api_client):
+        older = ProductFactory()
+        newer = ProductFactory()
+
+        response = api_client.get(PRODUCT_LIST_URL)
+
+        assert result_ids(response) == [newer.pk, older.pk]
+
+    def test_card_has_seller_category_and_cover_image(self, api_client):
+        product = ProductFactory()
+        ProductImageFactory(product=product, position=1)
+        cover = ProductImageFactory(product=product, position=0)
+
+        response = api_client.get(PRODUCT_LIST_URL)
+
+        cover.refresh_from_db()
+        card = response.data['results'][0]
+        assert card['seller']['username'] == product.seller.username
+        assert card['category'] == product.category.slug
+        assert card['cover_image'] == cover.image.url
+        assert 'description' not in card
+
+    def test_card_without_images_has_no_cover(self, api_client):
+        ProductFactory()
+
+        response = api_client.get(PRODUCT_LIST_URL)
+
+        assert response.data['results'][0]['cover_image'] is None
+
+    def test_query_count_does_not_grow_with_products(
+        self, api_client, django_assert_num_queries
+    ):
+        for _ in range(5):
+            ProductImageFactory.create_batch(2, product=ProductFactory())
+
+        with django_assert_num_queries(3):
+            api_client.get(PRODUCT_LIST_URL)
+
+
+class TestProductDetail:
+    def test_shows_full_product_with_ordered_images(self, api_client):
+        product = ProductFactory()
+        second = ProductImageFactory(product=product, position=1)
+        first = ProductImageFactory(product=product, position=0)
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['description'] == product.description
+        assert [image['id'] for image in response.data['images']] == [
+            first.pk,
+            second.pk,
+        ]
+        assert 'phone_number' not in response.data['seller']
+
+    def test_sold_out_product_is_viewable(self, api_client):
+        product = ProductFactory(quantity=0)
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['status'] == SOLD_OUT
+
+    def test_hidden_product_returns_404(self, api_client):
+        product = ProductFactory(status=HIDDEN)
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_product_of_deleted_seller_returns_404(self, api_client):
+        product = ProductFactory()
+        product.seller.soft_delete()
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_uses_two_queries(self, api_client, django_assert_num_queries):
+        product = ProductFactory()
+        ProductImageFactory.create_batch(3, product=product)
+
+        with django_assert_num_queries(2):
+            api_client.get(product_url(product))
+
+
+class TestMyProducts:
+    def test_lists_all_own_products_including_hidden(self, auth_client, user):
+        visible = ProductFactory(seller=user)
+        hidden = ProductFactory(seller=user, status=HIDDEN)
+        sold_out = ProductFactory(seller=user, quantity=0)
+        ProductFactory()
+
+        response = auth_client.get(MY_PRODUCTS_URL)
+
+        assert result_ids(response) == [sold_out.pk, hidden.pk, visible.pk]
+
+    def test_query_count_does_not_grow_with_products(
+        self, auth_client, user, django_assert_num_queries
+    ):
+        for _ in range(5):
+            ProductImageFactory(product=ProductFactory(seller=user))
+
+        with django_assert_num_queries(3):
+            auth_client.get(MY_PRODUCTS_URL)
+
+    def test_requires_authentication(self, api_client):
+        response = api_client.get(MY_PRODUCTS_URL)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+class TestMyProductCreate:
+    def test_creates_active_product_for_current_user(self, auth_client, user):
+        response = auth_client.post(MY_PRODUCTS_URL, CREATE_PAYLOAD)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['status'] == Product.Status.ACTIVE
+        assert response.data['category'] == 'mobile-phones'
+        assert response.data['images'] == []
+        product = Product.objects.get(pk=response.data['id'])
+        assert product.seller == user
+        assert product.price == Decimal('899.00')
+
+    @pytest.mark.parametrize(
+        ('field', 'value', 'message'),
+        [
+            ('price', '0', 'greater than 0'),
+            ('quantity', 0, 'at least 1'),
+            ('category', 'no-such-category', 'does not exist'),
+            ('status', 'sold_out', 'not a valid choice'),
+        ],
+    )
+    def test_rejects_invalid_values(self, auth_client, field, value, message):
+        response = auth_client.post(
+            MY_PRODUCTS_URL, {**CREATE_PAYLOAD, field: value}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert message in str(response.data[field])
+
+    def test_rejects_deleted_category(self, auth_client):
+        CategoryFactory(slug='retired').soft_delete()
+
+        response = auth_client.post(
+            MY_PRODUCTS_URL, {**CREATE_PAYLOAD, 'category': 'retired'}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+class TestMyProductUpdate:
+    def test_hides_and_unhides_product(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        hidden = auth_client.patch(my_product_url(product), {'status': HIDDEN})
+        shown = auth_client.patch(
+            my_product_url(product), {'status': 'active'}
+        )
+
+        assert hidden.data['status'] == HIDDEN
+        assert shown.data['status'] == Product.Status.ACTIVE
+
+    def test_setting_quantity_to_zero_marks_sold_out(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.patch(my_product_url(product), {'quantity': 0})
+
+        assert response.data['status'] == SOLD_OUT
+
+    def test_other_users_product_returns_404(self, auth_client):
+        product = ProductFactory()
+
+        responses = [
+            auth_client.get(my_product_url(product)),
+            auth_client.patch(my_product_url(product), {'title': 'Mine now'}),
+            auth_client.delete(my_product_url(product)),
+        ]
+
+        assert all(
+            response.status_code == status.HTTP_404_NOT_FOUND
+            for response in responses
+        )
+        product.refresh_from_db()
+        assert product.title != 'Mine now'
+        assert not product.is_deleted
+
+    def test_put_is_not_allowed(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.put(my_product_url(product), CREATE_PAYLOAD)
+
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+    def test_delete_soft_deletes_product_and_images(self, auth_client, user):
+        image = ProductImageFactory(product=ProductFactory(seller=user))
+
+        response = auth_client.delete(my_product_url(image.product))
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        image.refresh_from_db()
+        assert image.product.is_deleted
+        assert image.is_deleted
+
+
+class TestMyProductImages:
+    def test_uploads_append_in_order(
+        self, auth_client, user, make_image, fake_cloudinary_upload
+    ):
+        product = ProductFactory(seller=user)
+
+        first = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+        second = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert first.status_code == status.HTTP_201_CREATED
+        assert (first.data['position'], second.data['position']) == (0, 1)
+        assert FAKE_PUBLIC_ID in first.data['image']
+        assert fake_cloudinary_upload[0]['folder'] == 'products'
+
+    def test_rejects_more_than_max_images(self, auth_client, user, make_image):
+        product = ProductFactory(seller=user)
+        ProductImageFactory.create_batch(MAX_PRODUCT_IMAGES, product=product)
+
+        response = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'at most 5 images' in str(response.data['image'])
+
+    def test_deleted_images_free_up_slots(self, auth_client, user, make_image):
+        product = ProductFactory(seller=user)
+        images = ProductImageFactory.create_batch(
+            MAX_PRODUCT_IMAGES, product=product
+        )
+        images[0].delete()
+
+        response = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_rejects_unsupported_format(self, auth_client, user, make_image):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.post(
+            images_url(product),
+            {'image': make_image('GIF', 'image.gif')},
+            format='multipart',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_cannot_upload_to_other_users_product(
+        self, auth_client, make_image
+    ):
+        product = ProductFactory()
+
+        response = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert not ProductImage.objects.filter(product=product).exists()
+
+    def test_reorders_image(self, auth_client, user):
+        image = ProductImageFactory(product=ProductFactory(seller=user))
+
+        response = auth_client.patch(image_url(image), {'position': 4})
+
+        assert response.status_code == status.HTTP_200_OK
+        image.refresh_from_db()
+        assert image.position == 4
+
+    def test_deletes_image(self, auth_client, user):
+        image = ProductImageFactory(product=ProductFactory(seller=user))
+
+        response = auth_client.delete(image_url(image))
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert ProductImage.all_objects.get(pk=image.pk).is_deleted
+
+    def test_other_users_image_returns_404(self, auth_client):
+        image = ProductImageFactory()
+
+        response = auth_client.delete(image_url(image))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        image.refresh_from_db()
+        assert not image.is_deleted
