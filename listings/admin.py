@@ -41,3 +41,19 @@ class ListingAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     ordering = ('-created_at',)
     readonly_fields = ('created_at', 'updated_at', 'deleted_at')
     inlines = (ListingImageInline,)
+
+
+@admin.register(ListingImage)
+class ListingImageAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
+    list_display = (
+        '__str__',
+        'listing',
+        'position',
+        'created_at',
+        'is_deleted',
+    )
+    list_select_related = ('listing',)
+    search_fields = ('listing__title',)
+    raw_id_fields = ('listing',)
+    ordering = ('-created_at',)
+    readonly_fields = ('created_at', 'updated_at', 'deleted_at')

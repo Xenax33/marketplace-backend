@@ -67,3 +67,14 @@ def test_admin_delete_soft_deletes_listing_and_images(admin_client):
     assert image.listing.is_deleted
     assert image.is_deleted
     assert ListingImage.objects.filter(pk=image.pk).exists() is False
+
+
+def test_listing_image_changelist_has_no_n_plus_one(admin_client):
+    url = reverse('admin:listings_listingimage_changelist')
+    ListingImageFactory()
+    queries_with_one = count_queries(admin_client, url)
+
+    ListingImageFactory.create_batch(5)
+    queries_with_six = count_queries(admin_client, url)
+
+    assert queries_with_six == queries_with_one

@@ -1,6 +1,7 @@
 import pytest
 
-from users.models import User
+from users.models import PhoneOTP, User
+from users.tests.factories import AddressFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -70,3 +71,13 @@ def test_soft_deleted_user_cannot_be_found_for_login(user):
 
     with pytest.raises(User.DoesNotExist):
         User.objects.get_by_natural_key(str(user.phone_number))
+
+
+def test_phone_otp_and_address_str():
+    otp = PhoneOTP(phone_number='+14155550107', purpose=PhoneOTP.Purpose.LOGIN)
+    address = AddressFactory.build(
+        full_name='Saad Akbar', line1='12 Mall Road', city='Lahore'
+    )
+
+    assert str(otp) == '+14155550107 (login)'
+    assert str(address) == 'Saad Akbar, 12 Mall Road, Lahore'
