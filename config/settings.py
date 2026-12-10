@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+import cloudinary
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -25,6 +26,7 @@ DEFAULT_APPS = [
 ]
 THIRD_PARTY_APPS = [
     'corsheaders',
+    'django_countries',
     'drf_spectacular',
     'phonenumber_field',
     'rest_framework',
@@ -75,6 +77,15 @@ if DEV_TOOLS_ENABLED:
     MIDDLEWARE = DEV_MIDDLEWARE + MIDDLEWARE
     INTERNAL_IPS = ['127.0.0.1']
 
+
+def silk_intercepts(request):
+    # Silk adds an EXPLAIN query per query, which would inflate the
+    # Debug Toolbar's counts on HTML pages, so it only profiles the API.
+    return request.path.startswith('/api/')
+
+
+SILKY_INTERCEPT_FUNC = silk_intercepts
+
 ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [
@@ -122,6 +133,11 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 PHONENUMBER_DB_FORMAT = 'E164'
 
+CLOUDINARY_URL = env('CLOUDINARY_URL')
+# The SDK reads its config on import, before .env was loaded, so reload it.
+cloudinary.reset_config()
+cloudinary.config(secure=True)
+
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 
 REST_FRAMEWORK = {
@@ -143,6 +159,7 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'REST API for an OLX-style marketplace.',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
 }
 
 SIMPLE_JWT = {
