@@ -27,6 +27,7 @@ DEFAULT_APPS = [
 THIRD_PARTY_APPS = [
     'corsheaders',
     'django_countries',
+    'django_filters',
     'drf_spectacular',
     'phonenumber_field',
     'rest_framework',

@@ -19,7 +19,9 @@ class Category(BaseModel):
 class ListingQuerySet(SoftDeleteQuerySet):
     def public(self):
         return self.filter(
-            seller__deleted_at__isnull=True, seller__is_active=True
+            seller__deleted_at__isnull=True,
+            seller__is_active=True,
+            category__deleted_at__isnull=True,
         )
 
     def browsable(self):
