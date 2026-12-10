@@ -3,12 +3,28 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
+from django.db import transaction
+from django_countries.serializers import CountryFieldMixin
 from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
 
-from core.serializers import BaseModelSerializer
+from core.serializers import BaseModelSerializer, CloudinaryImageField
 from users import services
-from users.models import User
+from users.models import Address, User
+
+RESERVED_USERNAMES = {'me'}
+
+
+def ensure_username_available(username, **exclude):
+    if username.lower() in RESERVED_USERNAMES:
+        raise serializers.ValidationError('This username is reserved.')
+    username_taken = (
+        User.all_objects.filter(username__iexact=username)
+        .exclude(**exclude)
+        .exists()
+    )
+    if username_taken:
+        raise serializers.ValidationError('This username is already taken.')
 
 
 class SignupSerializer(BaseModelSerializer):
@@ -38,15 +54,14 @@ class SignupSerializer(BaseModelSerializer):
         return value
 
     def validate(self, attrs):
-        username_taken = (
-            User.all_objects.filter(username__iexact=attrs['username'])
-            .exclude(phone_number=attrs['phone_number'])
-            .exists()
-        )
-        if username_taken:
-            raise serializers.ValidationError(
-                {'username': ['This username is already taken.']}
+        try:
+            ensure_username_available(
+                attrs['username'], phone_number=attrs['phone_number']
             )
+        except serializers.ValidationError as error:
+            raise serializers.ValidationError(
+                {'username': error.detail}
+            ) from error
 
         candidate = User(
             phone_number=attrs['phone_number'], username=attrs['username']
@@ -96,3 +111,80 @@ class DetailSerializer(serializers.Serializer):
 class TokenPairSerializer(serializers.Serializer):
     refresh = serializers.CharField(read_only=True)
     access = serializers.CharField(read_only=True)
+
+
+class MyProfileSerializer(BaseModelSerializer):
+    avatar = CloudinaryImageField(required=False, allow_null=True)
+
+    class Meta:
+        model = User
+        fields = (
+            'phone_number',
+            'username',
+            'first_name',
+            'last_name',
+            'email',
+            'bio',
+            'avatar',
+            'date_joined',
+        )
+        read_only_fields = ('phone_number', 'date_joined')
+        extra_kwargs = {
+            'username': {'validators': [UnicodeUsernameValidator()]},
+        }
+
+    def validate_username(self, value):
+        ensure_username_available(value, pk=self.instance.pk)
+        return value
+
+
+class PublicProfileSerializer(BaseModelSerializer):
+    avatar = CloudinaryImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            'username',
+            'first_name',
+            'last_name',
+            'bio',
+            'avatar',
+            'date_joined',
+        )
+        read_only_fields = fields
+
+
+class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
+    phone_number = PhoneNumberField()
+
+    class Meta:
+        model = Address
+        fields = (
+            'id',
+            'full_name',
+            'phone_number',
+            'line1',
+            'line2',
+            'city',
+            'state',
+            'postal_code',
+            'country',
+            'is_default',
+        )
+
+    def create(self, validated_data):
+        user = validated_data['user']
+        with transaction.atomic():
+            if not user.addresses.exists():
+                validated_data['is_default'] = True
+            if validated_data.get('is_default'):
+                services.unset_default_addresses(user.pk)
+            return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        with transaction.atomic():
+            if validated_data.get('is_default'):
+                services.unset_default_addresses(
+                    instance.user_id, exclude_pk=instance.pk
+                )
+            return super().update(instance, validated_data)
