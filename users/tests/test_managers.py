@@ -41,7 +41,7 @@ def test_create_superuser_sets_admin_flags():
 
 
 def test_create_superuser_rejects_non_staff():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='is_staff=True'):
         User.objects.create_superuser(
             phone_number='+14155550105',
             username='admin',
