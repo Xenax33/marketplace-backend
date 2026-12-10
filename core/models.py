@@ -1,11 +1,17 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 
 class SoftDeleteQuerySet(models.QuerySet):
     def delete(self):
         now = timezone.now()
-        return self.update(deleted_at=now, updated_at=now)
+        with transaction.atomic():
+            for relation in self.model.soft_delete_cascade:
+                reverse_relation = self.model._meta.get_field(relation)
+                reverse_relation.related_model.objects.filter(
+                    **{f'{reverse_relation.field.name}__in': self}
+                ).delete()
+            return self.update(deleted_at=now, updated_at=now)
 
     def hard_delete(self):
         return super().delete()
@@ -33,6 +39,8 @@ class BaseModel(models.Model):
     objects = SoftDeleteManager()
     all_objects = models.Manager.from_queryset(SoftDeleteQuerySet)()
 
+    soft_delete_cascade = ()
+
     class Meta:
         abstract = True
 
@@ -41,8 +49,11 @@ class BaseModel(models.Model):
         return self.deleted_at is not None
 
     def soft_delete(self):
-        self.deleted_at = timezone.now()
-        self.save(update_fields=['deleted_at', 'updated_at'])
+        with transaction.atomic():
+            self.deleted_at = timezone.now()
+            self.save(update_fields=['deleted_at', 'updated_at'])
+            for relation in self.soft_delete_cascade:
+                getattr(self, relation).all().delete()
 
     def restore(self):
         self.deleted_at = None
