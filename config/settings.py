@@ -22,10 +22,12 @@ DEFAULT_APPS = [
 THIRD_PARTY_APPS = [
     'corsheaders',
     'drf_spectacular',
+    'phonenumber_field',
     'rest_framework',
 ]
 CUSTOM_APPS = [
     'core',
+    'users',
 ]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
 
@@ -63,6 +65,8 @@ DATABASES = {
     'default': env.db('DATABASE_URL'),
 }
 
+AUTH_USER_MODEL = 'users.User'
+
 PASSWORD_VALIDATION = 'django.contrib.auth.password_validation'
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': f'{PASSWORD_VALIDATION}.UserAttributeSimilarityValidator'},
@@ -79,6 +83,8 @@ USE_TZ = True
 STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+PHONENUMBER_DB_FORMAT = 'E164'
 
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 
