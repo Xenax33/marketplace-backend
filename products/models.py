@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from core.models import BaseModel
+from core.models import BaseModel, SoftDeleteManager, SoftDeleteQuerySet
 
 
 class Category(BaseModel):
@@ -29,6 +29,33 @@ class Category(BaseModel):
             raise ValidationError(
                 {'slug': 'A category with this slug already exists.'}
             )
+
+
+class ProductQuerySet(SoftDeleteQuerySet):
+    def public(self):
+        return self.filter(
+            seller__deleted_at__isnull=True, seller__is_active=True
+        )
+
+    def browsable(self):
+        return self.public().filter(status=Product.Status.ACTIVE)
+
+    def viewable(self):
+        return self.public().filter(
+            status__in=[Product.Status.ACTIVE, Product.Status.SOLD_OUT]
+        )
+
+    def with_images(self):
+        return self.prefetch_related(
+            models.Prefetch(
+                'images',
+                queryset=ProductImage.objects.order_by('position'),
+                to_attr='ordered_images',
+            )
+        )
+
+    def with_card_relations(self):
+        return self.select_related('seller', 'category').with_images()
 
 
 class Product(BaseModel):
@@ -58,6 +85,9 @@ class Product(BaseModel):
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.ACTIVE
     )
+
+    objects = SoftDeleteManager.from_queryset(ProductQuerySet)()
+    all_objects = models.Manager.from_queryset(ProductQuerySet)()
 
     soft_delete_cascade = ('images',)
 

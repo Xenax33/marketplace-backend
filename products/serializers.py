@@ -1,0 +1,151 @@
+from django.db.models import Max
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
+from rest_framework import serializers
+
+from core.serializers import BaseModelSerializer, CloudinaryImageField
+from products.models import Category, Product, ProductImage
+from users.models import User
+from users.serializers import PublicProfileSerializer
+
+MAX_PRODUCT_IMAGES = 5
+EDITABLE_STATUS_CHOICES = (
+    (Product.Status.ACTIVE, Product.Status.ACTIVE.label),
+    (Product.Status.HIDDEN, Product.Status.HIDDEN.label),
+)
+
+
+class CategorySerializer(BaseModelSerializer):
+    class Meta:
+        model = Category
+        fields = ('name', 'slug')
+
+
+class ProductSellerSerializer(BaseModelSerializer):
+    avatar = CloudinaryImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = ('username', 'avatar')
+
+
+class ProductImageSerializer(BaseModelSerializer):
+    image = CloudinaryImageField()
+
+    class Meta:
+        model = ProductImage
+        fields = ('id', 'image', 'position')
+        extra_kwargs = {'position': {'required': False, 'min_value': 0}}
+
+    def create(self, validated_data):
+        product = validated_data['product']
+        if product.images.count() >= MAX_PRODUCT_IMAGES:
+            raise serializers.ValidationError(
+                {
+                    'image': [
+                        f'A product can have at most {MAX_PRODUCT_IMAGES} '
+                        'images.'
+                    ]
+                }
+            )
+        if 'position' not in validated_data:
+            last_position = product.images.aggregate(Max('position'))[
+                'position__max'
+            ]
+            validated_data['position'] = (
+                0 if last_position is None else last_position + 1
+            )
+        return super().create(validated_data)
+
+
+class ProductImagePositionSerializer(ProductImageSerializer):
+    image = CloudinaryImageField(read_only=True)
+
+    class Meta(ProductImageSerializer.Meta):
+        extra_kwargs = {'position': {'min_value': 0}}
+
+
+class ProductListSerializer(BaseModelSerializer):
+    category = serializers.SlugRelatedField(slug_field='slug', read_only=True)
+    seller = ProductSellerSerializer(read_only=True)
+    cover_image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Product
+        fields = (
+            'id',
+            'title',
+            'price',
+            'city',
+            'condition',
+            'status',
+            'category',
+            'seller',
+            'cover_image',
+            'created_at',
+        )
+
+    @extend_schema_field(OpenApiTypes.URI)
+    def get_cover_image(self, product):
+        images = product.ordered_images
+        return images[0].image.url if images else None
+
+
+class ProductDetailSerializer(ProductListSerializer):
+    seller = PublicProfileSerializer(read_only=True)
+    images = ProductImageSerializer(
+        source='ordered_images', many=True, read_only=True
+    )
+
+    class Meta(ProductListSerializer.Meta):
+        fields = (
+            *ProductListSerializer.Meta.fields,
+            'description',
+            'quantity',
+            'images',
+        )
+
+
+class MyProductSerializer(BaseModelSerializer):
+    category = serializers.SlugRelatedField(
+        slug_field='slug', queryset=Category.objects.all()
+    )
+    status = serializers.ChoiceField(
+        choices=EDITABLE_STATUS_CHOICES, required=False
+    )
+    images = ProductImageSerializer(
+        source='ordered_images', many=True, read_only=True
+    )
+
+    class Meta:
+        model = Product
+        fields = (
+            'id',
+            'title',
+            'description',
+            'price',
+            'quantity',
+            'condition',
+            'city',
+            'category',
+            'status',
+            'images',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('created_at', 'updated_at')
+
+    def validate_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('Price must be greater than 0.')
+        return value
+
+    def validate_quantity(self, value):
+        if self.instance is None and value < 1:
+            raise serializers.ValidationError('Quantity must be at least 1.')
+        return value
+
+    def create(self, validated_data):
+        product = super().create(validated_data)
+        product.ordered_images = []
+        return product
