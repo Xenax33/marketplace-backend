@@ -34,7 +34,11 @@ and Django Debug Toolbar appears on HTML pages (admin, browsable API).
 
 ```bash
 uv run pytest
+uv run pytest --cov
 ```
+
+Test data is built with factory_boy factories in each app's `tests/factories.py`.
+Shared fixtures (`user`, `api_client`, `auth_client`) live in `conftest.py`.
 
 ## Code quality
 
