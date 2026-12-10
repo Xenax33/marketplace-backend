@@ -64,7 +64,7 @@ class Product(BaseModel):
     objects = SoftDeleteManager.from_queryset(ProductQuerySet)()
     all_objects = models.Manager.from_queryset(ProductQuerySet)()
 
-    soft_delete_cascade = ('images',)
+    soft_delete_cascade = ('images', 'cart_items')
 
     def __str__(self):
         return self.title
