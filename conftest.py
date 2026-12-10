@@ -1,12 +1,20 @@
 import pytest
+from rest_framework.test import APIClient
 
-from users.models import User
+from users.tests.factories import UserFactory
 
 
 @pytest.fixture
 def user(db):
-    return User.objects.create_user(
-        phone_number='+14155550101',
-        username='alice',
-        password='secret-pass-123',
-    )
+    return UserFactory()
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+@pytest.fixture
+def auth_client(api_client, user):
+    api_client.force_authenticate(user=user)
+    return api_client
