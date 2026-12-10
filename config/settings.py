@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -27,6 +28,7 @@ THIRD_PARTY_APPS = [
     'drf_spectacular',
     'phonenumber_field',
     'rest_framework',
+    'rest_framework_simplejwt.token_blacklist',
 ]
 CUSTOM_APPS = [
     'core',
@@ -105,6 +107,9 @@ PHONENUMBER_DB_FORMAT = 'E164'
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 
 REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
@@ -120,4 +125,28 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'REST API for an OLX-style marketplace.',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+}
+
+OTP_SENDER = 'users.otp_senders.ConsoleOTPSender'
+OTP_LENGTH = 6
+OTP_EXPIRY = timedelta(minutes=5)
+OTP_MAX_ATTEMPTS = 5
+OTP_RESEND_COOLDOWN = timedelta(seconds=60)
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler'},
+    },
+    'loggers': {
+        'users': {'handlers': ['console'], 'level': 'INFO'},
+    },
 }
