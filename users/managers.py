@@ -1,4 +1,5 @@
 from django.contrib.auth.base_user import BaseUserManager
+from django.utils import timezone
 
 from core.managers import SoftDeleteManager
 
@@ -14,6 +15,7 @@ class UserManager(SoftDeleteManager, BaseUserManager):
     def create_superuser(self, email, username, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('phone_verified_at', timezone.now())
         if extra_fields['is_staff'] is not True:
             raise ValueError('Superuser must have is_staff=True.')
         if extra_fields['is_superuser'] is not True:

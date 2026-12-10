@@ -40,6 +40,7 @@ class TestCreateSuperuser:
 
         assert user.is_staff
         assert user.is_superuser
+        assert user.phone_verified_at is not None
 
     def test_rejects_non_staff(self):
         with pytest.raises(ValueError, match='is_staff=True'):

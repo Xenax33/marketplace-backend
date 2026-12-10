@@ -17,6 +17,11 @@ def deleted_user():
     return user
 
 
+class TestUserStr:
+    def test_is_username(self, user):
+        assert str(user) == user.username
+
+
 class TestUserValidateUnique:
     def test_rejects_email_of_deleted_user(self, deleted_user):
         candidate = User(email=deleted_user.email, username='fresh')
