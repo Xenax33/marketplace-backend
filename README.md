@@ -24,6 +24,14 @@ Fill in `.env` before running the server. Generate a secret key with:
 uv run python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
 ```
 
+API docs are served at `/api/docs/` while the server is running.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
 ## Code quality
 
 ```bash
