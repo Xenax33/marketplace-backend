@@ -1,7 +1,7 @@
 import factory
 from django.utils import timezone
 
-from users.models import User
+from users.models import Address, User
 
 DEFAULT_PASSWORD = 'secret-pass-123'
 
@@ -17,3 +17,16 @@ class UserFactory(factory.django.DjangoModelFactory):
     phone_number = factory.Sequence(lambda n: f'+1415555{n:04d}')
     phone_verified_at = factory.LazyFunction(timezone.now)
     password = factory.django.Password(DEFAULT_PASSWORD)
+
+
+class AddressFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Address
+
+    user = factory.SubFactory(UserFactory)
+    full_name = factory.Faker('name')
+    phone_number = factory.Sequence(lambda n: f'+1202555{n:04d}')
+    line1 = factory.Faker('street_address')
+    city = factory.Faker('city')
+    postal_code = factory.Faker('postcode')
+    country = 'US'
