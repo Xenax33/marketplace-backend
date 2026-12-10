@@ -1,0 +1,98 @@
+from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.validators import UnicodeUsernameValidator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import RegexValidator
+from phonenumber_field.serializerfields import PhoneNumberField
+from rest_framework import serializers
+
+from core.serializers import BaseModelSerializer
+from users import services
+from users.models import User
+
+
+class SignupSerializer(BaseModelSerializer):
+    phone_number = PhoneNumberField()
+    password = serializers.CharField(
+        write_only=True, style={'input_type': 'password'}
+    )
+
+    class Meta:
+        model = User
+        fields = ('phone_number', 'username', 'password')
+        extra_kwargs = {
+            'username': {'validators': [UnicodeUsernameValidator()]},
+        }
+
+    def validate_phone_number(self, value):
+        user = User.all_objects.filter(phone_number=value).first()
+        if user is None:
+            return value
+        if user.phone_verified_at is not None or user.is_staff:
+            raise serializers.ValidationError(
+                'An account with this phone number already exists. '
+                'Please log in.'
+            )
+        if not user.is_active:
+            raise serializers.ValidationError('This account is disabled.')
+        return value
+
+    def validate(self, attrs):
+        username_taken = (
+            User.all_objects.filter(username__iexact=attrs['username'])
+            .exclude(phone_number=attrs['phone_number'])
+            .exists()
+        )
+        if username_taken:
+            raise serializers.ValidationError(
+                {'username': ['This username is already taken.']}
+            )
+
+        candidate = User(
+            phone_number=attrs['phone_number'], username=attrs['username']
+        )
+        try:
+            validate_password(attrs['password'], user=candidate)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                {'password': list(error.messages)}
+            ) from error
+        return attrs
+
+    def create(self, validated_data):
+        return services.register_user(**validated_data)
+
+
+class PhoneNumberSerializer(serializers.Serializer):
+    phone_number = PhoneNumberField()
+
+
+class LoginSerializer(PhoneNumberSerializer):
+    def validate_phone_number(self, value):
+        user = User.all_objects.filter(
+            phone_number=value, phone_verified_at__isnull=False
+        ).first()
+        if user is None:
+            raise serializers.ValidationError(
+                'No account found with this phone number. Please sign up.'
+            )
+        if not user.is_active:
+            raise serializers.ValidationError('This account is disabled.')
+        return value
+
+
+class OTPVerifySerializer(PhoneNumberSerializer):
+    otp = serializers.CharField(
+        min_length=settings.OTP_LENGTH,
+        max_length=settings.OTP_LENGTH,
+        validators=[RegexValidator(r'^\d+$', 'Enter digits only.')],
+    )
+
+
+class DetailSerializer(serializers.Serializer):
+    detail = serializers.CharField(read_only=True)
+
+
+class TokenPairSerializer(serializers.Serializer):
+    refresh = serializers.CharField(read_only=True)
+    access = serializers.CharField(read_only=True)

@@ -38,6 +38,21 @@ def test_create_superuser_sets_admin_flags():
 
     assert user.is_staff
     assert user.is_superuser
+    assert user.phone_verified_at is not None
+
+
+def test_create_superuser_rejects_non_superuser():
+    with pytest.raises(ValueError, match='is_superuser=True'):
+        User.objects.create_superuser(
+            phone_number='+14155550106',
+            username='admin',
+            password='secret-pass-123',
+            is_superuser=False,
+        )
+
+
+def test_user_str_is_username(user):
+    assert str(user) == user.username
 
 
 def test_create_superuser_rejects_non_staff():
