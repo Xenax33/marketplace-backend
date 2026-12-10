@@ -1,5 +1,6 @@
+from django.conf import settings
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
@@ -11,3 +12,11 @@ urlpatterns = [
         name='swagger_ui',
     ),
 ]
+
+if settings.DEV_TOOLS_ENABLED:
+    from debug_toolbar.toolbar import debug_toolbar_urls
+
+    urlpatterns += [
+        path('silk/', include('silk.urls', namespace='silk')),
+        *debug_toolbar_urls(),
+    ]
