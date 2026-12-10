@@ -10,13 +10,15 @@ dependencies = [
     "django-environ>=0.14.0",
     "django-phonenumber-field[phonenumbers]>=9.0.0",
     "djangorestframework>=3.18.3",
-    "djangorestframework-stubs>=3.18.2",
     "drf-spectacular>=0.30.0",
     "psycopg[binary]>=3.3.10",
 ]
 
 [dependency-groups]
 dev = [
+    "django-debug-toolbar>=9.0.0",
+    "django-silk>=5.6.0",
+    "djangorestframework-stubs>=3.18.2",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
