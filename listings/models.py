@@ -2,7 +2,7 @@ from cloudinary.models import CloudinaryField
 from django.conf import settings
 from django.db import models
 
-from core.models import BaseModel
+from core.models import BaseModel, SoftDeleteManager, SoftDeleteQuerySet
 
 
 class Category(BaseModel):
@@ -14,6 +14,33 @@ class Category(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+class ListingQuerySet(SoftDeleteQuerySet):
+    def public(self):
+        return self.filter(
+            seller__deleted_at__isnull=True, seller__is_active=True
+        )
+
+    def browsable(self):
+        return self.public().filter(status=Listing.Status.ACTIVE)
+
+    def viewable(self):
+        return self.public().filter(
+            status__in=[Listing.Status.ACTIVE, Listing.Status.SOLD_OUT]
+        )
+
+    def with_images(self):
+        return self.prefetch_related(
+            models.Prefetch(
+                'images',
+                queryset=ListingImage.objects.order_by('position'),
+                to_attr='ordered_images',
+            )
+        )
+
+    def with_card_relations(self):
+        return self.select_related('seller', 'category').with_images()
 
 
 class Listing(BaseModel):
@@ -43,6 +70,9 @@ class Listing(BaseModel):
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.ACTIVE
     )
+
+    objects = SoftDeleteManager.from_queryset(ListingQuerySet)()
+    all_objects = models.Manager.from_queryset(ListingQuerySet)()
 
     soft_delete_cascade = ('images',)
 
