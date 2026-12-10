@@ -19,7 +19,11 @@ def test_soft_delete_updates_only_deleted_at_and_updated_at(user):
     with CaptureQueriesContext(connection) as context:
         user.soft_delete()
 
-    sql = context.captured_queries[0]['sql']
+    [sql] = [
+        query['sql']
+        for query in context.captured_queries
+        if query['sql'].startswith('UPDATE')
+    ]
     assert '"deleted_at"' in sql
     assert '"updated_at"' in sql
     assert '"username"' not in sql
