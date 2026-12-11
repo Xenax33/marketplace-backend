@@ -2,6 +2,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
+from orders import services
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments.models import Payment
 from payments.serializers import CardSerializer, PaymentSerializer
@@ -105,3 +106,31 @@ class OrderDetailSerializer(OrderListSerializer):
 
 class CheckoutResponseSerializer(serializers.Serializer):
     orders = OrderDetailSerializer(many=True, read_only=True)
+
+
+class OrderStatusUpdateSerializer(OrderDetailSerializer):
+    status = serializers.ChoiceField(choices=Order.Status.choices)
+    status_transitions = {}
+
+    def validate(self, attrs):
+        if 'status' not in attrs:
+            raise serializers.ValidationError(
+                {'status': ['This field is required.']}
+            )
+        return attrs
+
+    def update(self, instance, validated_data):
+        return services.change_status(
+            order_id=instance.pk,
+            new_status=validated_data['status'],
+            changed_by=self.context['request'].user,
+            transitions=self.status_transitions,
+        )
+
+
+class SellerOrderSerializer(OrderStatusUpdateSerializer):
+    status_transitions = Order.SELLER_TRANSITIONS
+
+
+class BuyerOrderSerializer(OrderStatusUpdateSerializer):
+    status_transitions = Order.BUYER_TRANSITIONS
