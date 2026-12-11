@@ -112,6 +112,18 @@ class TestRegister:
         assert user.check_password('pass-2')
         assert User.all_objects.count() == 1
 
+    def test_turns_a_username_collision_into_a_validation_error(self):
+        UserFactory(username='taken')
+
+        with pytest.raises(ValidationError, match='just registered'):
+            User.objects.register(
+                email='late@example.com',
+                username='taken',
+                password='Marketplace-2026!',
+            )
+
+        assert not User.all_objects.filter(email='late@example.com').exists()
+
     def test_restores_a_soft_deleted_unverified_account(self):
         existing = UserFactory(email_verified_at=None)
         existing.soft_delete()

@@ -75,7 +75,7 @@ class ConversationMarkReadAPIView(ConversationAccessMixin, GenericAPIView):
     serializer_class = MarkReadSerializer
 
     @extend_schema(request=None, responses=MarkReadSerializer)
-    def post(self, request, conversation_pk):
+    def post(self, request, *args, **kwargs):
         marked_read = self.conversation.mark_read_for(request.user)
         return Response(
             {'marked_read': marked_read}, status=status.HTTP_200_OK

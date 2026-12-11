@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.exceptions import CooldownError
@@ -12,6 +12,9 @@ from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 
 INVALID_OTP_MESSAGE = 'Invalid or expired code.'
 ADDRESS_EXISTS_MESSAGE = 'You already have an address.'
+ACCOUNT_TAKEN_MESSAGE = (
+    'This email or username was just registered. Please try again.'
+)
 
 
 class UserManager(SoftDeleteManager, BaseUserManager):
@@ -36,6 +39,13 @@ class UserManager(SoftDeleteManager, BaseUserManager):
         return self.get(**{f'{self.model.USERNAME_FIELD}__iexact': username})
 
     def register(self, email, username, password):
+        try:
+            with transaction.atomic():
+                return self._save_signup_user(email, username, password)
+        except IntegrityError as error:
+            raise ValidationError(ACCOUNT_TAKEN_MESSAGE) from error
+
+    def _save_signup_user(self, email, username, password):
         user = self.model.all_objects.filter(email__iexact=email).first()
         if user is None:
             return self.create_user(

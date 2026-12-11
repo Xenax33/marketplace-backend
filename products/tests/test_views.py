@@ -575,3 +575,16 @@ class TestMyProductImages(ProductAPITest):
         )
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_upload_of_bad_file_to_other_users_product_returns_404(
+        self, auth_client
+    ):
+        product = ProductFactory()
+
+        response = auth_client.post(
+            self.images_url(product),
+            {'image': 'not-a-file'},
+            format='multipart',
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND

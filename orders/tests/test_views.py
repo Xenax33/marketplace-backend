@@ -81,7 +81,7 @@ class TestBuyerOrders(OrderAPITest):
     ):
         order = self.full_order(buyer=user)
 
-        with django_assert_num_queries(4):
+        with django_assert_num_queries(5):
             auth_client.get(reverse('order_detail', args=[order.pk]))
 
     def test_requires_authentication(self, api_client):

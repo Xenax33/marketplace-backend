@@ -8,8 +8,11 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
 from django.db import transaction
 from django_countries.serializers import CountryFieldMixin
+from drf_spectacular.utils import extend_schema_field
 from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.serializers import BaseModelSerializer
@@ -212,6 +215,29 @@ class PublicProfileSerializer(BaseModelSerializer):
         read_only_fields = fields
 
 
+class RatingSerializer(serializers.Serializer):
+    average = serializers.FloatField(allow_null=True)
+    count = serializers.IntegerField()
+
+
+class PublicProfileWithRatingSerializer(PublicProfileSerializer):
+    rating = serializers.SerializerMethodField()
+
+    class Meta(PublicProfileSerializer.Meta):
+        fields = (*PublicProfileSerializer.Meta.fields, 'rating')
+        read_only_fields = fields
+
+    @extend_schema_field(RatingSerializer)
+    def get_rating(self, user):
+        average = user.rating_average
+        return RatingSerializer(
+            {
+                'average': None if average is None else round(average, 1),
+                'count': user.rating_count,
+            }
+        ).data
+
+
 class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
     phone_number = StrictPhoneNumberField()
 
@@ -230,3 +256,13 @@ class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
 
     def create(self, validated_data):
         return Address.objects.create_for_user(**validated_data)
+
+
+class ActiveUserTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as error:
+            raise AuthenticationFailed(
+                'User not found.', code='user_not_found'
+            ) from error
