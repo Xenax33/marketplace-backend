@@ -11,7 +11,7 @@ from django.utils.module_loading import import_string
 from rest_framework.exceptions import Throttled, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from users.models import PhoneOTP, User
+from users.models import Address, PhoneOTP, User
 
 OTP_HASH_SALT = 'users.services.otp'
 INVALID_OTP_MESSAGE = 'Invalid or expired code.'
@@ -153,3 +153,13 @@ def verify_login(phone_number, otp):
         user.restore()
     update_last_login(None, user)
     return issue_tokens(user)
+
+
+def unset_default_addresses(user_id, exclude_pk=None):
+    Address.objects.filter(user_id=user_id, is_default=True).exclude(
+        pk=exclude_pk
+    ).update(is_default=False, updated_at=timezone.now())
+
+
+def lock_address_changes(user_id):
+    User.all_objects.select_for_update().get(pk=user_id)
