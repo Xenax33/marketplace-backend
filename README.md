@@ -30,6 +30,17 @@ API docs are served at `/api/docs/` while the server is running.
 With `DEBUG=True`, Silk is available at `/silk/` for request and query profiling,
 and Django Debug Toolbar appears on HTML pages (admin, browsable API).
 
+## Demo data
+
+```bash
+uv run python manage.py seed
+```
+
+Creates demo users, products with photos, orders in every status, reviews, carts and
+chats (only with `DEBUG=True`). Running it again replaces the previous demo data; your own
+data is never touched. Log in as `+16505550000` (the OTP prints in the `runserver` console).
+Options: `--users`, `--products`, `--orders`, `--conversations`, `--no-images`.
+
 ## Tests
 
 ```bash
