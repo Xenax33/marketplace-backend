@@ -12,6 +12,7 @@ class Notification(BaseModel):
             'order_cancelled_by_buyer',
             'Order cancelled by buyer',
         )
+        NEW_MESSAGE = 'new_message', 'New message'
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -22,6 +23,13 @@ class Notification(BaseModel):
     message = models.TextField()
     order = models.ForeignKey(
         'orders.Order',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='notifications',
+    )
+    conversation = models.ForeignKey(
+        'chat.Conversation',
         on_delete=models.SET_NULL,
         null=True,
         blank=True,

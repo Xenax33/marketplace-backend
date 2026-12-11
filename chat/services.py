@@ -1,0 +1,43 @@
+from django.db import transaction
+from django.utils import timezone
+
+from chat.models import Conversation, Message
+from notifications.services import notify_new_message
+
+
+def start_conversation(buyer, listing, body):
+    with transaction.atomic():
+        conversation = Conversation.objects.filter(
+            buyer_id=buyer.pk, listing_id=listing.pk
+        ).first()
+        if conversation is None:
+            conversation = Conversation.objects.create(
+                buyer=buyer, listing=listing
+            )
+        send_message(conversation, buyer, body)
+    return conversation
+
+
+def send_message(conversation, sender, body):
+    recipient_id = conversation.other_participant_id(sender.pk)
+    with transaction.atomic():
+        recipient_had_unread = (
+            conversation.messages.filter(read_at__isnull=True)
+            .exclude(sender_id=recipient_id)
+            .exists()
+        )
+        message = Message.objects.create(
+            conversation=conversation, sender=sender, body=body
+        )
+        if not recipient_had_unread:
+            notify_new_message(conversation, sender, recipient_id)
+    return message
+
+
+def mark_conversation_read(conversation, user):
+    now = timezone.now()
+    return (
+        conversation.messages.filter(read_at__isnull=True)
+        .exclude(sender_id=user.pk)
+        .update(read_at=now, updated_at=now)
+    )
