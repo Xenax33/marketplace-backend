@@ -40,3 +40,14 @@ class NotificationManager(
             message=f'Your order #{order.pk} was {order.status}.',
             order=order,
         )
+
+    def notify_new_message(self, conversation, sender, recipient_id):
+        return self.create(
+            recipient_id=recipient_id,
+            notification_type=self.model.Type.NEW_MESSAGE,
+            message=(
+                f'{sender.username} sent you a message about '
+                f'"{conversation.product.title}".'
+            ),
+            conversation=conversation,
+        )

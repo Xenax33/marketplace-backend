@@ -17,6 +17,6 @@ class NotificationAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_filter = ('notification_type',)
     list_select_related = ('recipient', 'order')
     search_fields = ('recipient__username', 'message')
-    raw_id_fields = ('recipient', 'order')
+    raw_id_fields = ('recipient', 'order', 'conversation')
     ordering = ('-created_at',)
     readonly_fields = ('created_at', 'updated_at', 'deleted_at')
