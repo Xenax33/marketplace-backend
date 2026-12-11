@@ -1,35 +1,22 @@
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from cart.models import CartItem
 from core.serializers import BaseModelSerializer
 from listings.models import Listing
-from listings.serializers import ListingSellerSerializer
+from listings.serializers import (
+    ListingSellerSerializer,
+    ListingSummarySerializer,
+)
 
 MONEY_FIELD_KWARGS = {'max_digits': 12, 'decimal_places': 2, 'read_only': True}
 
 
-class CartListingSerializer(BaseModelSerializer):
+class CartListingSerializer(ListingSummarySerializer):
     available_quantity = serializers.IntegerField(source='quantity')
-    cover_image = serializers.SerializerMethodField()
 
-    class Meta:
-        model = Listing
-        fields = (
-            'id',
-            'title',
-            'price',
-            'status',
-            'available_quantity',
-            'cover_image',
-        )
+    class Meta(ListingSummarySerializer.Meta):
+        fields = (*ListingSummarySerializer.Meta.fields, 'available_quantity')
         read_only_fields = fields
-
-    @extend_schema_field(OpenApiTypes.URI)
-    def get_cover_image(self, listing):
-        images = listing.ordered_images
-        return images[0].image.url if images else None
 
 
 class CartItemSerializer(BaseModelSerializer):
