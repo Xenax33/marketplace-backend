@@ -3,18 +3,24 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.models import update_last_login
-from django.db import transaction
-from django.db.models import F
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.module_loading import import_string
 from rest_framework.exceptions import Throttled, ValidationError
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from users.models import Address, PhoneOTP, User
 
 OTP_HASH_SALT = 'users.services.otp'
 INVALID_OTP_MESSAGE = 'Invalid or expired code.'
+ACCOUNT_TAKEN_MESSAGE = (
+    'This phone number or username was just registered. Please try again.'
+)
 
 
 def hash_otp(code):
@@ -61,32 +67,33 @@ def send_otp(phone_number, purpose):
 
 
 def verify_otp(phone_number, purpose, code):
-    invalid = ValidationError({'otp': [INVALID_OTP_MESSAGE]})
     now = timezone.now()
-    otp = (
-        PhoneOTP.objects.filter(phone_number=phone_number, purpose=purpose)
-        .order_by('-created_at')
-        .first()
+    with transaction.atomic():
+        otp = (
+            PhoneOTP.objects.select_for_update()
+            .filter(phone_number=phone_number, purpose=purpose)
+            .order_by('-created_at')
+            .first()
+        )
+        is_correct = False
+        if otp is not None and is_otp_usable(otp, now):
+            is_correct = constant_time_compare(otp.code_hash, hash_otp(code))
+            if is_correct:
+                otp.verified_at = now
+                otp.save(update_fields=['verified_at', 'updated_at'])
+            else:
+                otp.attempts += 1
+                otp.save(update_fields=['attempts', 'updated_at'])
+    if not is_correct:
+        raise ValidationError({'otp': [INVALID_OTP_MESSAGE]})
+
+
+def is_otp_usable(otp, now):
+    return (
+        otp.verified_at is None
+        and otp.expires_at > now
+        and otp.attempts < settings.OTP_MAX_ATTEMPTS
     )
-    if (
-        otp is None
-        or otp.verified_at is not None
-        or otp.expires_at <= now
-        or otp.attempts >= settings.OTP_MAX_ATTEMPTS
-    ):
-        raise invalid
-
-    if not constant_time_compare(otp.code_hash, hash_otp(code)):
-        otp.attempts = F('attempts') + 1
-        otp.save(update_fields=['attempts', 'updated_at'])
-        raise invalid
-
-    # Conditional update so two concurrent requests can't both use the code.
-    marked_used = PhoneOTP.objects.filter(
-        pk=otp.pk, verified_at__isnull=True
-    ).update(verified_at=now, updated_at=now)
-    if not marked_used:
-        raise invalid
 
 
 def issue_tokens(user):
@@ -96,27 +103,42 @@ def issue_tokens(user):
 
 def register_user(phone_number, username, password):
     with transaction.atomic():
-        user = User.all_objects.filter(phone_number=phone_number).first()
-        if user is None:
-            user = User.objects.create_user(
-                phone_number=phone_number,
-                username=username,
-                password=password,
-            )
-        else:
-            user.username = username
-            user.set_password(password)
-            user.deleted_at = None
-            user.save(
-                update_fields=[
-                    'username',
-                    'password',
-                    'deleted_at',
-                    'updated_at',
-                ]
-            )
+        try:
+            with transaction.atomic():
+                user = save_signup_user(phone_number, username, password)
+        except IntegrityError as error:
+            raise ValidationError(
+                {'non_field_errors': [ACCOUNT_TAKEN_MESSAGE]}
+            ) from error
         send_otp(phone_number, PhoneOTP.Purpose.SIGNUP)
     return user
+
+
+def save_signup_user(phone_number, username, password):
+    user = User.all_objects.filter(phone_number=phone_number).first()
+    if user is None:
+        return User.objects.create_user(
+            phone_number=phone_number, username=username, password=password
+        )
+    user.username = username
+    user.set_password(password)
+    user.deleted_at = None
+    user.save(
+        update_fields=['username', 'password', 'deleted_at', 'updated_at']
+    )
+    return user
+
+
+def delete_account(user):
+    with transaction.atomic():
+        user.soft_delete()
+        BlacklistedToken.objects.bulk_create(
+            [
+                BlacklistedToken(token=token)
+                for token in OutstandingToken.objects.filter(user_id=user.pk)
+            ],
+            ignore_conflicts=True,
+        )
 
 
 def verify_signup(phone_number, otp):

@@ -28,7 +28,10 @@ class ConversationQuerySet(SoftDeleteQuerySet):
                 )
             )
             .annotate(
-                last_message_at=Max('messages__created_at'),
+                last_message_at=Max(
+                    'messages__created_at',
+                    filter=Q(messages__deleted_at__isnull=True),
+                ),
                 last_message_body=Subquery(latest_message.values('body')[:1]),
                 last_message_sender_id=Subquery(
                     latest_message.values('sender_id')[:1]

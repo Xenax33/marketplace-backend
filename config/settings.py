@@ -41,6 +41,7 @@ CUSTOM_APPS = [
     'notifications',
     'orders',
     'payments',
+    'reviews',
     'users',
 ]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
@@ -140,10 +141,13 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 PHONENUMBER_DB_FORMAT = 'E164'
 
-CLOUDINARY_URL = env('CLOUDINARY_URL')
-# The SDK reads its config on import, before .env was loaded, so reload it.
-cloudinary.reset_config()
-cloudinary.config(secure=True)
+CLOUDINARY_URL = env.url('CLOUDINARY_URL')
+cloudinary.config(
+    cloud_name=CLOUDINARY_URL.hostname,
+    api_key=CLOUDINARY_URL.username,
+    api_secret=CLOUDINARY_URL.password,
+    secure=True,
+)
 
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 
@@ -185,6 +189,9 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
+    'TOKEN_REFRESH_SERIALIZER': (
+        'users.serializers.ActiveUserTokenRefreshSerializer'
+    ),
 }
 
 OTP_SENDER = 'users.otp_senders.ConsoleOTPSender'

@@ -7,6 +7,7 @@ from orders import services
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments.models import Payment
 from payments.serializers import CardSerializer, PaymentSerializer
+from reviews.serializers import OrderReviewSerializer
 from users.models import Address
 
 
@@ -97,6 +98,7 @@ class OrderDetailSerializer(OrderListSerializer):
     shipping_address = ShippingAddressSerializer(source='*', read_only=True)
     payment = serializers.SerializerMethodField()
     status_history = OrderStatusHistorySerializer(many=True, read_only=True)
+    review = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
         fields = (
@@ -104,12 +106,18 @@ class OrderDetailSerializer(OrderListSerializer):
             'shipping_address',
             'payment',
             'status_history',
+            'review',
         )
         read_only_fields = fields
 
     @extend_schema_field(PaymentSerializer)
     def get_payment(self, order):
         return PaymentSerializer(order.payments.all()[0]).data
+
+    @extend_schema_field(OrderReviewSerializer(allow_null=True))
+    def get_review(self, order):
+        reviews = order.reviews.all()
+        return OrderReviewSerializer(reviews[0]).data if reviews else None
 
 
 class CheckoutResponseSerializer(serializers.Serializer):

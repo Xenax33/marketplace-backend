@@ -40,3 +40,15 @@ def notify_new_message(conversation, sender, recipient_id):
         ),
         conversation=conversation,
     )
+
+
+def notify_new_review(order, review):
+    Notification.objects.create(
+        recipient_id=order.seller_id,
+        notification_type=Notification.Type.NEW_REVIEW,
+        message=(
+            f'{order.buyer.username} left you a {review.rating}-star review '
+            f'for order #{order.pk}.'
+        ),
+        order=order,
+    )
