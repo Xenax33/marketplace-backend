@@ -35,6 +35,7 @@ THIRD_PARTY_APPS = [
 ]
 CUSTOM_APPS = [
     'cart',
+    'chat',
     'core',
     'listings',
     'notifications',

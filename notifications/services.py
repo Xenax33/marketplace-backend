@@ -28,3 +28,15 @@ def notify_status_changed(order, changed_by):
         message=f'Your order #{order.pk} was {order.status}.',
         order=order,
     )
+
+
+def notify_new_message(conversation, sender, recipient_id):
+    Notification.objects.create(
+        recipient_id=recipient_id,
+        notification_type=Notification.Type.NEW_MESSAGE,
+        message=(
+            f'{sender.username} sent you a message about '
+            f'"{conversation.listing.title}".'
+        ),
+        conversation=conversation,
+    )

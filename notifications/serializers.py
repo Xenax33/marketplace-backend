@@ -15,6 +15,7 @@ class NotificationSerializer(BaseModelSerializer):
             'notification_type',
             'message',
             'order',
+            'conversation',
             'is_read',
             'created_at',
         )
@@ -23,6 +24,7 @@ class NotificationSerializer(BaseModelSerializer):
             'notification_type',
             'message',
             'order',
+            'conversation',
             'created_at',
         )
 
