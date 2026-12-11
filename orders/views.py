@@ -3,17 +3,18 @@ from rest_framework import status
 from rest_framework.generics import (
     GenericAPIView,
     ListAPIView,
-    RetrieveAPIView,
+    RetrieveUpdateAPIView,
 )
 from rest_framework.response import Response
 
 from orders import services
 from orders.models import Order
 from orders.serializers import (
+    BuyerOrderSerializer,
     CheckoutResponseSerializer,
     CheckoutSerializer,
-    OrderDetailSerializer,
     OrderListSerializer,
+    SellerOrderSerializer,
 )
 
 
@@ -47,8 +48,9 @@ class BuyerOrderListAPIView(ListAPIView):
         )
 
 
-class BuyerOrderRetrieveAPIView(RetrieveAPIView):
-    serializer_class = OrderDetailSerializer
+class BuyerOrderRetrieveUpdateAPIView(RetrieveUpdateAPIView):
+    serializer_class = BuyerOrderSerializer
+    http_method_names = ('get', 'patch', 'head', 'options')
 
     def get_queryset(self):
         return Order.objects.filter(buyer_id=self.request.user.pk).for_detail()
@@ -65,8 +67,9 @@ class SellerOrderListAPIView(ListAPIView):
         )
 
 
-class SellerOrderRetrieveAPIView(RetrieveAPIView):
-    serializer_class = OrderDetailSerializer
+class SellerOrderRetrieveUpdateAPIView(RetrieveUpdateAPIView):
+    serializer_class = SellerOrderSerializer
+    http_method_names = ('get', 'patch', 'head', 'options')
 
     def get_queryset(self):
         return Order.objects.filter(

@@ -9,6 +9,11 @@ from listings.models import Listing
 from listings.tests.factories import ListingFactory
 from orders import services
 from orders.models import Order
+from orders.tests.factories import (
+    OrderFactory,
+    OrderItemFactory,
+    PaymentFactory,
+)
 from users.tests.factories import AddressFactory, UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -73,3 +78,28 @@ def test_double_submitted_checkout_creates_one_order():
     assert Order.objects.count() == 1
     listing.refresh_from_db()
     assert listing.quantity == 8
+
+
+def test_buyer_cancel_and_seller_confirm_cannot_both_win():
+    order = OrderFactory()
+    PaymentFactory(order=order)
+    OrderItemFactory(order=order, quantity=1)
+
+    outcomes = run_at_the_same_time(
+        lambda: services.change_status(
+            order.pk,
+            Order.Status.CANCELLED,
+            order.buyer,
+            Order.BUYER_TRANSITIONS,
+        ),
+        lambda: services.change_status(
+            order.pk,
+            Order.Status.CONFIRMED,
+            order.seller,
+            Order.SELLER_TRANSITIONS,
+        ),
+    )
+
+    assert outcomes == ['ValidationError', 'order']
+    order.refresh_from_db()
+    assert order.status_history.count() == 1

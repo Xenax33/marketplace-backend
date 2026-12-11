@@ -1,0 +1,247 @@
+import pytest
+from django.urls import reverse
+from rest_framework import status
+
+from listings.models import Listing
+from listings.tests.factories import ListingFactory
+from orders.models import Order, OrderStatusHistory
+from orders.tests.factories import (
+    OrderFactory,
+    OrderItemFactory,
+    PaymentFactory,
+)
+from payments.models import Payment
+
+pytestmark = pytest.mark.django_db
+
+PENDING = Order.Status.PENDING
+CONFIRMED = Order.Status.CONFIRMED
+DISPATCHED = Order.Status.DISPATCHED
+DELIVERED = Order.Status.DELIVERED
+CANCELLED = Order.Status.CANCELLED
+
+
+def sale_url(order):
+    return reverse('sale_detail', args=[order.pk])
+
+
+def order_url(order):
+    return reverse('order_detail', args=[order.pk])
+
+
+def make_order(
+    order_status=PENDING,
+    method=Payment.Method.COD,
+    payment_status=Payment.Status.PENDING,
+    **kwargs,
+):
+    order = OrderFactory(status=order_status, **kwargs)
+    PaymentFactory(order=order, method=method, status=payment_status)
+    return order
+
+
+def set_status(client, url, new_status):
+    return client.patch(url, {'status': new_status}, format='json')
+
+
+class TestSellerTransitions:
+    def test_full_happy_path_records_history(self, auth_client, user):
+        order = make_order(seller=user)
+
+        for new_status in (CONFIRMED, DISPATCHED, DELIVERED):
+            response = set_status(auth_client, sale_url(order), new_status)
+            assert response.status_code == status.HTTP_200_OK
+            assert response.data['status'] == new_status
+
+        history = [
+            (entry['from_status'], entry['to_status'], entry['changed_by'])
+            for entry in response.data['status_history']
+        ]
+        assert history == [
+            (PENDING, CONFIRMED, user.username),
+            (CONFIRMED, DISPATCHED, user.username),
+            (DISPATCHED, DELIVERED, user.username),
+        ]
+
+    @pytest.mark.parametrize(
+        ('current', 'requested'),
+        [
+            (PENDING, DISPATCHED),
+            (PENDING, DELIVERED),
+            (CONFIRMED, PENDING),
+            (DISPATCHED, CANCELLED),
+            (DELIVERED, CANCELLED),
+            (CANCELLED, CONFIRMED),
+            (PENDING, PENDING),
+        ],
+    )
+    def test_rejects_disallowed_transitions(
+        self, auth_client, user, current, requested
+    ):
+        order = make_order(order_status=current, seller=user)
+
+        response = set_status(auth_client, sale_url(order), requested)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert f"Can't change a {current} order to {requested}" in str(
+            response.data['status']
+        )
+        order.refresh_from_db()
+        assert order.status == current
+        assert not OrderStatusHistory.objects.filter(order=order).exists()
+
+    @pytest.mark.parametrize('current', [PENDING, CONFIRMED])
+    def test_can_cancel_before_dispatch(self, auth_client, user, current):
+        order = make_order(order_status=current, seller=user)
+
+        response = set_status(auth_client, sale_url(order), CANCELLED)
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_requires_status(self, auth_client, user):
+        order = make_order(seller=user)
+
+        response = auth_client.patch(sale_url(order), {}, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'required' in str(response.data['status'])
+
+    def test_ignores_other_fields(self, auth_client, user):
+        order = make_order(seller=user)
+
+        auth_client.patch(
+            sale_url(order),
+            {'status': CONFIRMED, 'total_amount': '0.01'},
+            format='json',
+        )
+
+        order.refresh_from_db()
+        assert order.total_amount != 0
+
+    def test_put_is_not_allowed(self, auth_client, user):
+        order = make_order(seller=user)
+
+        response = auth_client.put(sale_url(order), {'status': CONFIRMED})
+
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+    def test_cannot_change_other_sellers_order(self, auth_client):
+        order = make_order()
+
+        response = set_status(auth_client, sale_url(order), CONFIRMED)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        order.refresh_from_db()
+        assert order.status == PENDING
+
+
+class TestBuyerCancel:
+    def test_buyer_can_cancel_pending_order(self, auth_client, user):
+        order = make_order(buyer=user)
+
+        response = set_status(auth_client, order_url(order), CANCELLED)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['status_history'][-1]['changed_by'] == (
+            user.username
+        )
+
+    def test_buyer_cannot_cancel_confirmed_order(self, auth_client, user):
+        order = make_order(order_status=CONFIRMED, buyer=user)
+
+        response = set_status(auth_client, order_url(order), CANCELLED)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    @pytest.mark.parametrize('requested', [CONFIRMED, DELIVERED])
+    def test_buyer_cannot_make_seller_transitions(
+        self, auth_client, user, requested
+    ):
+        order = make_order(buyer=user)
+
+        response = set_status(auth_client, order_url(order), requested)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_seller_cannot_use_buyer_endpoint(self, auth_client, user):
+        order = make_order(seller=user)
+
+        response = set_status(auth_client, order_url(order), CANCELLED)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestCancellationEffects:
+    def test_restores_stock_and_reactivates_sold_out_listing(
+        self, auth_client, user
+    ):
+        order = make_order(seller=user)
+        listing = ListingFactory(seller=user, quantity=0)
+        OrderItemFactory(order=order, listing=listing, quantity=3)
+
+        set_status(auth_client, sale_url(order), CANCELLED)
+
+        listing.refresh_from_db()
+        assert listing.quantity == 3
+        assert listing.status == Listing.Status.ACTIVE
+
+    def test_restocks_hidden_and_deleted_listings_without_showing_them(
+        self, auth_client, user
+    ):
+        order = make_order(seller=user)
+        hidden = ListingFactory(
+            seller=user, quantity=1, status=Listing.Status.HIDDEN
+        )
+        deleted = ListingFactory(seller=user, quantity=1)
+        OrderItemFactory(order=order, listing=hidden, quantity=2)
+        OrderItemFactory(order=order, listing=deleted, quantity=2)
+        deleted.delete()
+
+        set_status(auth_client, sale_url(order), CANCELLED)
+
+        hidden.refresh_from_db()
+        deleted.refresh_from_db()
+        assert (hidden.quantity, hidden.status) == (3, Listing.Status.HIDDEN)
+        assert (deleted.quantity, deleted.is_deleted) == (3, True)
+
+    def test_refunds_paid_card_payment(self, auth_client, user):
+        order = make_order(
+            seller=user,
+            method=Payment.Method.CARD,
+            payment_status=Payment.Status.PAID,
+        )
+
+        response = set_status(auth_client, sale_url(order), CANCELLED)
+
+        assert response.data['payment']['status'] == Payment.Status.REFUNDED
+
+    def test_cancels_pending_cash_on_delivery_payment(self, auth_client, user):
+        order = make_order(seller=user)
+
+        response = set_status(auth_client, sale_url(order), CANCELLED)
+
+        assert response.data['payment']['status'] == Payment.Status.CANCELLED
+
+
+class TestDeliveryEffects:
+    def test_marks_cash_on_delivery_as_paid(self, auth_client, user):
+        order = make_order(order_status=DISPATCHED, seller=user)
+
+        response = set_status(auth_client, sale_url(order), DELIVERED)
+
+        payment = response.data['payment']
+        assert payment['status'] == Payment.Status.PAID
+        assert payment['paid_at'] is not None
+
+    def test_leaves_card_payment_unchanged(self, auth_client, user):
+        order = make_order(
+            order_status=DISPATCHED,
+            seller=user,
+            method=Payment.Method.CARD,
+            payment_status=Payment.Status.PAID,
+        )
+
+        response = set_status(auth_client, sale_url(order), DELIVERED)
+
+        assert response.data['payment']['status'] == Payment.Status.PAID
+        assert response.data['payment']['paid_at'] is None
