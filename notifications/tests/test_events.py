@@ -1,0 +1,117 @@
+from decimal import Decimal
+
+import pytest
+from rest_framework.exceptions import ValidationError
+
+from cart.tests.factories import CartItemFactory
+from listings.tests.factories import ListingFactory
+from notifications.models import Notification
+from orders import services
+from orders.models import Order
+from orders.tests.factories import OrderFactory, PaymentFactory
+from users.tests.factories import AddressFactory, UserFactory
+
+pytestmark = pytest.mark.django_db
+
+TEST_CARD = {'number': '4242424242424242'}
+DECLINED_CARD = {'number': '4000000000000002'}
+
+
+def fill_cart(buyer, *sellers):
+    for seller in sellers:
+        listing = ListingFactory(seller=seller, price=Decimal('10.00'))
+        CartItemFactory(user=buyer, listing=listing)
+
+
+class TestCheckoutNotifications:
+    def test_each_seller_is_told_about_their_new_order(self, user):
+        first_seller, second_seller = UserFactory.create_batch(2)
+        fill_cart(user, first_seller, second_seller)
+
+        orders = services.checkout(
+            user,
+            AddressFactory(user=user),
+            'card',
+            Decimal('20.00'),
+            TEST_CARD,
+        )
+
+        notifications = Notification.objects.order_by('pk')
+        assert [n.recipient for n in notifications] == [
+            first_seller,
+            second_seller,
+        ]
+        first = notifications[0]
+        assert first.notification_type == Notification.Type.NEW_ORDER
+        assert first.order == orders[0]
+        assert first.message == (
+            f'New order #{orders[0].pk} from {user.username}: $10.00.'
+        )
+        assert first.is_read is False
+
+    def test_failed_checkout_sends_nothing(self, user):
+        fill_cart(user, UserFactory())
+
+        with pytest.raises(ValidationError, match='declined'):
+            services.checkout(
+                user,
+                AddressFactory(user=user),
+                'card',
+                Decimal('10.00'),
+                DECLINED_CARD,
+            )
+
+        assert not Notification.objects.exists()
+
+
+class TestStatusChangeNotifications:
+    def test_seller_changes_notify_the_buyer(self):
+        order = OrderFactory()
+        PaymentFactory(order=order)
+
+        services.change_status(
+            order.pk,
+            Order.Status.CONFIRMED,
+            order.seller,
+            Order.SELLER_TRANSITIONS,
+        )
+
+        notification = Notification.objects.get()
+        assert notification.recipient == order.buyer
+        assert notification.notification_type == (
+            Notification.Type.ORDER_STATUS_CHANGED
+        )
+        assert notification.message == f'Your order #{order.pk} was confirmed.'
+
+    def test_buyer_cancel_notifies_the_seller(self):
+        order = OrderFactory()
+        PaymentFactory(order=order)
+
+        services.change_status(
+            order.pk,
+            Order.Status.CANCELLED,
+            order.buyer,
+            Order.BUYER_TRANSITIONS,
+        )
+
+        notification = Notification.objects.get()
+        assert notification.recipient == order.seller
+        assert notification.notification_type == (
+            Notification.Type.ORDER_CANCELLED_BY_BUYER
+        )
+        assert notification.message == (
+            f'{order.buyer.username} cancelled order #{order.pk}.'
+        )
+
+    def test_rejected_change_sends_nothing(self):
+        order = OrderFactory()
+
+        with pytest.raises(ValidationError, match="Can't change"):
+            services.change_status(
+                order.pk,
+                Order.Status.DELIVERED,
+                order.seller,
+                Order.SELLER_TRANSITIONS,
+            )
+
+        assert not Notification.objects.exists()

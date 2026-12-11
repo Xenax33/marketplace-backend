@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 
 from cart.models import CartItem
 from listings.models import Listing
+from notifications.services import notify_new_order, notify_status_changed
 from orders.exceptions import CheckoutConflictError
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments import gateway
@@ -141,6 +142,7 @@ def create_order(buyer, items, address, payment_method, transaction_id, card):
     OrderStatusHistory.objects.create(
         order=order, to_status=Order.Status.PENDING, changed_by=buyer
     )
+    notify_new_order(order, buyer)
     return order
 
 
@@ -170,6 +172,7 @@ def change_status(order_id, new_status, changed_by, transitions):
             to_status=new_status,
             changed_by=changed_by,
         )
+        notify_status_changed(order, changed_by)
     return Order.objects.for_detail().get(pk=order.pk)
 
 
