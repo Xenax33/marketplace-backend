@@ -31,6 +31,15 @@ class Order(BaseModel):
         DELIVERED = 'delivered', 'Delivered'
         CANCELLED = 'cancelled', 'Cancelled'
 
+    SELLER_TRANSITIONS = {
+        Status.PENDING: {Status.CONFIRMED, Status.CANCELLED},
+        Status.CONFIRMED: {Status.DISPATCHED, Status.CANCELLED},
+        Status.DISPATCHED: {Status.DELIVERED},
+    }
+    BUYER_TRANSITIONS = {
+        Status.PENDING: {Status.CANCELLED},
+    }
+
     buyer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
