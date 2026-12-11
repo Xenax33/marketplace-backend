@@ -77,12 +77,15 @@ class MyListingRetrieveUpdateDestroyAPIView(
 class MyListingImageCreateAPIView(CreateAPIView):
     serializer_class = ListingImageSerializer
 
-    def perform_create(self, serializer):
-        listing = get_object_or_404(
-            Listing.objects.filter(seller_id=self.request.user.pk),
-            pk=self.kwargs['listing_pk'],
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.listing = get_object_or_404(
+            Listing.objects.filter(seller_id=request.user.pk),
+            pk=kwargs['listing_pk'],
         )
-        serializer.save(listing=listing)
+
+    def perform_create(self, serializer):
+        serializer.save(listing=self.listing)
 
 
 class MyListingImageUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):

@@ -62,7 +62,10 @@ def test_queryset_deleted_returns_only_soft_deleted_rows(user):
     deleted_user = UserFactory()
     deleted_user.soft_delete()
 
-    assert list(User.all_objects.deleted()) == [deleted_user]
+    deleted_users = list(User.all_objects.deleted())
+
+    assert deleted_users == [deleted_user]
+    assert user not in deleted_users
 
 
 def test_queryset_hard_delete_removes_rows(user):

@@ -383,3 +383,15 @@ class TestMyListingImages:
         assert response.status_code == status.HTTP_404_NOT_FOUND
         image.refresh_from_db()
         assert not image.is_deleted
+
+
+def test_image_upload_to_other_users_listing_with_bad_file_returns_404(
+    auth_client,
+):
+    listing = ListingFactory()
+
+    response = auth_client.post(
+        images_url(listing), {'image': 'not-a-file'}, format='multipart'
+    )
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND

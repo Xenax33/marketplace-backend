@@ -192,3 +192,42 @@ class TestPublicProfile:
     def test_uses_one_query(self, api_client, user, django_assert_num_queries):
         with django_assert_num_queries(1):
             api_client.get(public_profile_url(user.username))
+
+
+class TestDeletedAccountTokens:
+    def test_refresh_after_delete_returns_401(self, api_client, user):
+        tokens = issue_tokens(user)
+        api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {tokens["access"]}')
+        api_client.delete(MY_PROFILE_URL)
+        api_client.credentials()
+
+        response = api_client.post(
+            reverse('token_refresh'), {'refresh': tokens['refresh']}
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_refresh_of_admin_deleted_user_returns_401(self, api_client, user):
+        tokens = issue_tokens(user)
+        user.soft_delete()
+
+        response = api_client.post(
+            reverse('token_refresh'), {'refresh': tokens['refresh']}
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_old_tokens_stay_revoked_after_restore(self, api_client, user):
+        old_tokens = issue_tokens(user)
+        api_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {old_tokens["access"]}'
+        )
+        api_client.delete(MY_PROFILE_URL)
+        user.restore()
+        api_client.credentials()
+
+        response = api_client.post(
+            reverse('token_refresh'), {'refresh': old_tokens['refresh']}
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED

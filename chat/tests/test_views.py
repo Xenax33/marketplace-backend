@@ -308,3 +308,17 @@ class TestMessageNotifications:
         )
 
         assert Notification.objects.get().recipient == user
+
+
+def test_inbox_ignores_deleted_messages_for_ordering(auth_client, user):
+    first = ConversationFactory(buyer=user)
+    second = ConversationFactory(buyer=user)
+    MessageFactory(conversation=first, body='visible')
+    MessageFactory(conversation=second)
+    MessageFactory(conversation=first, body='removed').soft_delete()
+
+    response = auth_client.get(CONVERSATIONS_URL)
+
+    results = response.data['results']
+    assert [item['id'] for item in results] == [second.pk, first.pk]
+    assert results[1]['last_message']['body'] == 'visible'
