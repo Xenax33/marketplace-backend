@@ -3,6 +3,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from users.models import User
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -51,6 +52,19 @@ def test_queryset_restore(user):
     User.all_objects.filter(pk=user.pk).restore()
 
     assert User.objects.filter(pk=user.pk).exists()
+
+
+def test_queryset_deleted_returns_only_soft_deleted_rows(user):
+    deleted_user = UserFactory()
+    deleted_user.soft_delete()
+
+    assert list(User.all_objects.deleted()) == [deleted_user]
+
+
+def test_queryset_hard_delete_removes_rows(user):
+    User.all_objects.filter(pk=user.pk).hard_delete()
+
+    assert not User.all_objects.filter(pk=user.pk).exists()
 
 
 def test_hard_delete_removes_row(user):
