@@ -65,6 +65,20 @@ class ListingImagePositionSerializer(ListingImageSerializer):
         extra_kwargs = {'position': {'min_value': 0}}
 
 
+class ListingSummarySerializer(BaseModelSerializer):
+    cover_image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Listing
+        fields = ('id', 'title', 'price', 'status', 'cover_image')
+        read_only_fields = fields
+
+    @extend_schema_field(OpenApiTypes.URI)
+    def get_cover_image(self, listing):
+        images = listing.ordered_images
+        return images[0].image.url if images else None
+
+
 class ListingListSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(slug_field='slug', read_only=True)
     seller = ListingSellerSerializer(read_only=True)
