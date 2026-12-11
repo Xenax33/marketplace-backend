@@ -175,6 +175,7 @@ class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
     def create(self, validated_data):
         user = validated_data['user']
         with transaction.atomic():
+            services.lock_address_changes(user.pk)
             if not user.addresses.exists():
                 validated_data['is_default'] = True
             if validated_data.get('is_default'):
@@ -183,6 +184,7 @@ class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
 
     def update(self, instance, validated_data):
         with transaction.atomic():
+            services.lock_address_changes(instance.user_id)
             if validated_data.get('is_default'):
                 services.unset_default_addresses(
                     instance.user_id, exclude_pk=instance.pk
