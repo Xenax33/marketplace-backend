@@ -82,8 +82,6 @@ class Listing(BaseModel):
         return self.title
 
     def save(self, *args, **kwargs):
-        # Bulk .update() calls skip save(), so they must sync status
-        # themselves (e.g. the checkout stock decrement).
         self.sync_status_with_quantity()
         update_fields = kwargs.get('update_fields')
         if update_fields is not None and 'quantity' in update_fields:

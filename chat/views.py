@@ -73,7 +73,7 @@ class ConversationMarkReadAPIView(ConversationAccessMixin, GenericAPIView):
     serializer_class = MarkReadSerializer
 
     @extend_schema(request=None, responses=MarkReadSerializer)
-    def post(self, request, conversation_pk):
+    def post(self, request, *args, **kwargs):
         marked_read = services.mark_conversation_read(
             self.conversation, request.user
         )

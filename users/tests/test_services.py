@@ -6,6 +6,7 @@ from rest_framework.exceptions import Throttled, ValidationError
 
 from users import services
 from users.models import PhoneOTP
+from users.tests.factories import UserFactory
 from users.tests.helpers import wrong_code
 
 pytestmark = pytest.mark.django_db
@@ -111,3 +112,10 @@ def test_generate_otp_is_zero_padded(monkeypatch):
     monkeypatch.setattr(services.secrets, 'randbelow', lambda _: 42)
 
     assert services.generate_otp() == '000042'
+
+
+def test_register_user_turns_username_collision_into_400():
+    UserFactory(username='taken')
+
+    with pytest.raises(ValidationError, match='just registered'):
+        services.register_user(PHONE_NUMBER, 'taken', 'Marketplace-2026!')
