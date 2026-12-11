@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.urls import reverse
 
 
@@ -13,3 +14,15 @@ class TestApiDocs:
 
         assert response.status_code == 200
         assert b'swagger-ui' in response.content
+
+
+class TestSilkSettings:
+    def test_requires_a_staff_login(self):
+        assert settings.SILKY_AUTHENTICATION is True
+        assert settings.SILKY_AUTHORISATION is True
+        assert settings.LOGIN_URL == 'admin:login'
+
+    def test_masks_credentials_in_recorded_requests(self):
+        assert {'otp', 'access', 'refresh', 'password'} <= (
+            settings.SILKY_SENSITIVE_KEYS
+        )

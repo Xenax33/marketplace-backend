@@ -14,6 +14,7 @@ Django REST API for an OLX-style marketplace where every user can buy and sell.
 uv sync
 cp .env.example .env
 createdb marketplace
+uv run python manage.py migrate
 uv run pre-commit install
 uv run python manage.py runserver
 ```
