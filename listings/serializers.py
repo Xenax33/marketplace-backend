@@ -1,4 +1,6 @@
+from django.db import transaction
 from django.db.models import Max
+from drf_spectacular.extensions import OpenApiSerializerFieldExtension
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -13,6 +15,25 @@ EDITABLE_STATUS_CHOICES = (
     (Listing.Status.ACTIVE, Listing.Status.ACTIVE.label),
     (Listing.Status.HIDDEN, Listing.Status.HIDDEN.label),
 )
+
+
+class ListingStatusField(serializers.ChoiceField):
+    def __init__(self, **kwargs):
+        super().__init__(choices=EDITABLE_STATUS_CHOICES, **kwargs)
+
+
+class ListingStatusFieldExtension(OpenApiSerializerFieldExtension):
+    target_class = ListingStatusField
+
+    def map_serializer_field(self, auto_schema, direction):
+        choices = (
+            Listing.Status.choices
+            if direction == 'response'
+            else EDITABLE_STATUS_CHOICES
+        )
+        return auto_schema._map_serializer_field(
+            serializers.ChoiceField(choices=choices), direction
+        )
 
 
 class CategorySerializer(BaseModelSerializer):
@@ -38,7 +59,13 @@ class ListingImageSerializer(BaseModelSerializer):
         extra_kwargs = {'position': {'required': False, 'min_value': 0}}
 
     def create(self, validated_data):
-        listing = validated_data['listing']
+        with transaction.atomic():
+            return self.create_locked(validated_data)
+
+    def create_locked(self, validated_data):
+        listing = Listing.objects.select_for_update().get(
+            pk=validated_data['listing'].pk
+        )
         if listing.images.count() >= MAX_LISTING_IMAGES:
             raise serializers.ValidationError(
                 {
@@ -124,9 +151,7 @@ class MyListingSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(
         slug_field='slug', queryset=Category.objects.all()
     )
-    status = serializers.ChoiceField(
-        choices=EDITABLE_STATUS_CHOICES, required=False
-    )
+    status = ListingStatusField(required=False)
     images = ListingImageSerializer(
         source='ordered_images', many=True, read_only=True
     )

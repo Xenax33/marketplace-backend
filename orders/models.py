@@ -14,6 +14,7 @@ class OrderQuerySet(SoftDeleteQuerySet):
     def for_detail(self):
         return self.for_list().prefetch_related(
             'payments',
+            'reviews',
             models.Prefetch(
                 'status_history',
                 queryset=OrderStatusHistory.objects.select_related(

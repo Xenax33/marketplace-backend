@@ -13,6 +13,7 @@ class Notification(BaseModel):
             'Order cancelled by buyer',
         )
         NEW_MESSAGE = 'new_message', 'New message'
+        NEW_REVIEW = 'new_review', 'New review'
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
