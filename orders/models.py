@@ -5,6 +5,7 @@ from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
 
 from core.models import BaseModel
+from notifications.services import notify_status_changed
 from orders.managers import OrderManager, OrderQuerySet
 from products.models import Product
 
@@ -85,6 +86,7 @@ class Order(BaseModel):
                 to_status=new_status,
                 changed_by=changed_by,
             )
+            notify_status_changed(self, changed_by)
 
     def restore_stock(self):
         items = list(self.items.all())

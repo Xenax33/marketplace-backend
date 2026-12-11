@@ -35,6 +35,7 @@ THIRD_PARTY_APPS = [
 CUSTOM_APPS = [
     'cart',
     'core',
+    'notifications',
     'orders',
     'payments',
     'products',
@@ -177,6 +178,7 @@ SPECTACULAR_SETTINGS = {
         'PaymentMethodEnum': 'payments.models.Payment.Method',
         'PaymentStatusEnum': 'payments.models.Payment.Status',
         'CartUnavailableReasonEnum': 'cart.models.CartItem.UnavailableReason',
+        'NotificationTypeEnum': 'notifications.models.Notification.Type',
     },
 }
 
