@@ -12,6 +12,7 @@ class Payment(BaseModel):
         PENDING = 'pending', 'Pending'
         PAID = 'paid', 'Paid'
         REFUNDED = 'refunded', 'Refunded'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     order = models.ForeignKey(
         'orders.Order', on_delete=models.PROTECT, related_name='payments'
