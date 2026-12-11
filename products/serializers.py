@@ -1,4 +1,6 @@
+from django.db import transaction
 from django.db.models import Max
+from drf_spectacular.extensions import OpenApiSerializerFieldExtension
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
@@ -21,6 +23,25 @@ class CoverImageField(serializers.ImageField):
     def get_attribute(self, product):
         images = product.ordered_images
         return images[0].image if images else None
+
+
+class ProductStatusField(serializers.ChoiceField):
+    def __init__(self, **kwargs):
+        super().__init__(choices=EDITABLE_STATUS_CHOICES, **kwargs)
+
+
+class ProductStatusFieldExtension(OpenApiSerializerFieldExtension):
+    target_class = ProductStatusField
+
+    def map_serializer_field(self, auto_schema, direction):
+        choices = (
+            Product.Status.choices
+            if direction == 'response'
+            else EDITABLE_STATUS_CHOICES
+        )
+        return auto_schema._map_serializer_field(
+            serializers.ChoiceField(choices=choices), direction
+        )
 
 
 class CategorySerializer(BaseModelSerializer):
@@ -46,7 +67,13 @@ class ProductImageSerializer(BaseModelSerializer):
         extra_kwargs = {'position': {'required': False, 'min_value': 0}}
 
     def create(self, validated_data):
-        product = validated_data['product']
+        with transaction.atomic():
+            return self.create_locked(validated_data)
+
+    def create_locked(self, validated_data):
+        product = Product.objects.select_for_update().get(
+            pk=validated_data['product'].pk
+        )
         if product.images.count() >= MAX_PRODUCT_IMAGES:
             raise serializers.ValidationError(
                 {
@@ -122,9 +149,7 @@ class MyProductSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(
         slug_field='slug', queryset=Category.objects.all()
     )
-    status = serializers.ChoiceField(
-        choices=EDITABLE_STATUS_CHOICES, required=False
-    )
+    status = ProductStatusField(required=False)
     images = ProductImageSerializer(
         source='ordered_images', many=True, read_only=True
     )

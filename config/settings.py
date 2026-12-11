@@ -40,6 +40,7 @@ CUSTOM_APPS = [
     'orders',
     'payments',
     'products',
+    'reviews',
     'users',
 ]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
@@ -188,6 +189,9 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
+    'TOKEN_REFRESH_SERIALIZER': (
+        'users.serializers.ActiveUserTokenRefreshSerializer'
+    ),
 }
 
 vars().update(env.email_url('EMAIL_URL', default='consolemail://'))

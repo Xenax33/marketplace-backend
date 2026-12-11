@@ -3,11 +3,15 @@ import secrets
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, update_last_login
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
 
 from core.models import BaseModel
 from users.managers import AddressManager, OTPManager, UserManager
@@ -58,6 +62,19 @@ class User(BaseModel, AbstractUser):
         self.email_verified_at = timezone.now()
         self.save(update_fields=['email_verified_at', 'updated_at'])
         update_last_login(None, self)
+
+    def delete_account(self):
+        with transaction.atomic():
+            self.soft_delete()
+            BlacklistedToken.objects.bulk_create(
+                [
+                    BlacklistedToken(token=token)
+                    for token in OutstandingToken.objects.filter(
+                        user_id=self.pk
+                    )
+                ],
+                ignore_conflicts=True,
+            )
 
     def record_login(self):
         if self.is_deleted:

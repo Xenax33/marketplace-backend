@@ -51,3 +51,14 @@ class NotificationManager(
             ),
             conversation=conversation,
         )
+
+    def notify_new_review(self, order, review):
+        return self.create(
+            recipient_id=order.seller_id,
+            notification_type=self.model.Type.NEW_REVIEW,
+            message=(
+                f'{order.buyer.username} left you a {review.rating}-star '
+                f'review for order #{order.pk}.'
+            ),
+            order=order,
+        )

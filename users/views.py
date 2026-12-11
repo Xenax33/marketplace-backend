@@ -1,3 +1,4 @@
+from django.db.models import Avg, Count, Q
 from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -19,9 +20,13 @@ from users.serializers import (
     LoginSerializer,
     LoginVerifySerializer,
     MeSerializer,
-    PublicProfileSerializer,
+    PublicProfileWithRatingSerializer,
     SignupSerializer,
     SignupVerifySerializer,
+)
+
+PUBLISHED_REVIEW = Q(
+    sales__deleted_at__isnull=True, sales__reviews__deleted_at__isnull=True
 )
 
 
@@ -61,12 +66,18 @@ class MeAPIView(RetrieveUpdateDestroyAPIView):
     def get_object(self):
         return self.request.user
 
+    def perform_destroy(self, instance):
+        instance.delete_account()
+
 
 class PublicProfileAPIView(RetrieveAPIView):
     queryset = User.objects.filter(
         is_active=True, email_verified_at__isnull=False
+    ).annotate(
+        rating_average=Avg('sales__reviews__rating', filter=PUBLISHED_REVIEW),
+        rating_count=Count('sales__reviews', filter=PUBLISHED_REVIEW),
     )
-    serializer_class = PublicProfileSerializer
+    serializer_class = PublicProfileWithRatingSerializer
     permission_classes = (AllowAny,)
     lookup_field = 'username'
 

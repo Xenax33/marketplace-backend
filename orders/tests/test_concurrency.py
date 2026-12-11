@@ -11,7 +11,9 @@ from orders.tests.factories import (
     PaymentFactory,
 )
 from products.models import Product
-from products.tests.factories import ProductFactory
+from products.serializers import MAX_PRODUCT_IMAGES, ProductImageSerializer
+from products.tests.factories import ProductFactory, ProductImageFactory
+from reviews.services import create_review
 from users.tests.factories import AddressFactory, UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -81,3 +83,34 @@ class TestStatusChangeConcurrency:
         assert outcomes == ['ValidationError', 'ok']
         order.refresh_from_db()
         assert order.status_history.count() == 1
+
+
+class TestReviewConcurrency:
+    def test_double_submitted_review_creates_one_review(self):
+        order = OrderFactory(status=Order.Status.DELIVERED)
+
+        def leave_review():
+            create_review(order, 5, 'Great seller.')
+
+        outcomes = run_in_parallel(leave_review, leave_review)
+
+        assert outcomes == ['ValidationError', 'ok']
+        assert order.reviews.count() == 1
+
+
+class TestImageUploadConcurrency:
+    def test_parallel_image_uploads_respect_the_limit(self):
+        product = ProductFactory()
+        ProductImageFactory.create_batch(
+            MAX_PRODUCT_IMAGES - 1, product=product
+        )
+
+        def upload():
+            ProductImageSerializer().create(
+                {'product': product, 'image': 'image/upload/v1/test/new.png'}
+            )
+
+        outcomes = run_in_parallel(upload, upload)
+
+        assert outcomes == ['ValidationError', 'ok']
+        assert product.images.count() == MAX_PRODUCT_IMAGES

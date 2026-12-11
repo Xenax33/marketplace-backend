@@ -219,6 +219,19 @@ class TestInbox(ChatAPITest):
         assert auth_client.get(self.detail_url(mine)).status_code == 200
         assert auth_client.get(self.detail_url(stranger)).status_code == 404
 
+    def test_ignores_deleted_messages_for_ordering(self, auth_client, user):
+        first = ConversationFactory(buyer=user)
+        second = ConversationFactory(buyer=user)
+        MessageFactory(conversation=first, body='visible')
+        MessageFactory(conversation=second)
+        MessageFactory(conversation=first, body='removed').soft_delete()
+
+        response = auth_client.get(CONVERSATIONS_URL)
+
+        results = response.data['results']
+        assert [item['id'] for item in results] == [second.pk, first.pk]
+        assert results[1]['last_message']['body'] == 'visible'
+
 
 class TestMessages(ChatAPITest):
     def test_lists_newest_first(self, auth_client, user):
