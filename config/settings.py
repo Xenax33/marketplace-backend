@@ -53,6 +53,21 @@ DEV_MIDDLEWARE = [
     'debug_toolbar.middleware.DebugToolbarMiddleware',
     'silk.middleware.SilkyMiddleware',
 ]
+LOGIN_URL = 'admin:login'
+SILKY_AUTHENTICATION = True
+SILKY_AUTHORISATION = True
+SILKY_SENSITIVE_KEYS = {
+    'access',
+    'api',
+    'key',
+    'otp',
+    'password',
+    'refresh',
+    'secret',
+    'signature',
+    'token',
+    'username',
+}
 if DEV_TOOLS_ENABLED:
     INSTALLED_APPS += DEV_APPS
     MIDDLEWARE = DEV_MIDDLEWARE + MIDDLEWARE
