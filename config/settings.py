@@ -37,6 +37,7 @@ CUSTOM_APPS = [
     'cart',
     'core',
     'listings',
+    'notifications',
     'orders',
     'payments',
     'users',
@@ -174,6 +175,7 @@ SPECTACULAR_SETTINGS = {
         'PaymentMethodEnum': 'payments.models.Payment.Method',
         'PaymentStatusEnum': 'payments.models.Payment.Status',
         'CartUnavailableReasonEnum': 'cart.models.CartItem.UnavailableReason',
+        'NotificationTypeEnum': 'notifications.models.Notification.Type',
     },
 }
 
