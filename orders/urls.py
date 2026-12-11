@@ -2,10 +2,10 @@ from django.urls import path
 
 from orders.views import (
     BuyerOrderListAPIView,
-    BuyerOrderRetrieveAPIView,
+    BuyerOrderRetrieveUpdateAPIView,
     CheckoutAPIView,
     SellerOrderListAPIView,
-    SellerOrderRetrieveAPIView,
+    SellerOrderRetrieveUpdateAPIView,
 )
 
 urlpatterns = [
@@ -13,13 +13,13 @@ urlpatterns = [
     path('orders/', BuyerOrderListAPIView.as_view(), name='order_list'),
     path(
         'orders/<int:pk>/',
-        BuyerOrderRetrieveAPIView.as_view(),
+        BuyerOrderRetrieveUpdateAPIView.as_view(),
         name='order_detail',
     ),
     path('sales/', SellerOrderListAPIView.as_view(), name='sale_list'),
     path(
         'sales/<int:pk>/',
-        SellerOrderRetrieveAPIView.as_view(),
+        SellerOrderRetrieveUpdateAPIView.as_view(),
         name='sale_detail',
     ),
 ]
