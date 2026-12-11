@@ -35,6 +35,8 @@ THIRD_PARTY_APPS = [
 CUSTOM_APPS = [
     'cart',
     'core',
+    'orders',
+    'payments',
     'products',
     'users',
 ]
@@ -171,6 +173,10 @@ SPECTACULAR_SETTINGS = {
         'ProductEditableStatusEnum': (
             'products.serializers.EDITABLE_STATUS_CHOICES'
         ),
+        'OrderStatusEnum': 'orders.models.Order.Status',
+        'PaymentMethodEnum': 'payments.models.Payment.Method',
+        'PaymentStatusEnum': 'payments.models.Payment.Status',
+        'CartUnavailableReasonEnum': 'cart.models.CartItem.UnavailableReason',
     },
 }
 
