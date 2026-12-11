@@ -106,6 +106,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': f'{PASSWORD_VALIDATION}.NumericPasswordValidator'},
 ]
 
+if TESTING:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'UTC'
 USE_I18N = True
