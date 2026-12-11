@@ -1,0 +1,126 @@
+import pytest
+from django.urls import reverse
+from rest_framework import status
+
+from orders.tests.factories import (
+    OrderFactory,
+    OrderItemFactory,
+    OrderStatusHistoryFactory,
+    PaymentFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+ORDER_LIST_URL = reverse('order_list')
+SALE_LIST_URL = reverse('sale_list')
+
+
+def full_order(**kwargs):
+    order = OrderFactory(**kwargs)
+    OrderItemFactory.create_batch(2, order=order)
+    PaymentFactory(order=order)
+    OrderStatusHistoryFactory(order=order)
+    return order
+
+
+def result_ids(response):
+    return [order['id'] for order in response.data['results']]
+
+
+class TestBuyerOrders:
+    def test_lists_only_my_purchases_newest_first(self, auth_client, user):
+        older = full_order(buyer=user)
+        newer = full_order(buyer=user)
+        full_order(seller=user)
+        full_order()
+
+        response = auth_client.get(ORDER_LIST_URL)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert result_ids(response) == [newer.pk, older.pk]
+        assert len(response.data['results'][0]['items']) == 2
+
+    def test_detail_includes_shipping_payment_and_history(
+        self, auth_client, user
+    ):
+        order = full_order(buyer=user)
+
+        response = auth_client.get(reverse('order_detail', args=[order.pk]))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['shipping_address']['country'] == 'PK'
+        assert response.data['payment']['method'] == 'cod'
+        assert len(response.data['status_history']) == 1
+
+    def test_cannot_see_other_peoples_orders(self, auth_client, user):
+        sold_by_me = full_order(seller=user)
+        stranger_order = full_order()
+
+        responses = [
+            auth_client.get(reverse('order_detail', args=[sold_by_me.pk])),
+            auth_client.get(reverse('order_detail', args=[stranger_order.pk])),
+        ]
+
+        assert all(
+            response.status_code == status.HTTP_404_NOT_FOUND
+            for response in responses
+        )
+
+    def test_list_query_count_does_not_grow(
+        self, auth_client, user, django_assert_num_queries
+    ):
+        for _ in range(4):
+            full_order(buyer=user)
+
+        with django_assert_num_queries(3):
+            auth_client.get(ORDER_LIST_URL)
+
+    def test_detail_query_count(
+        self, auth_client, user, django_assert_num_queries
+    ):
+        order = full_order(buyer=user)
+
+        with django_assert_num_queries(4):
+            auth_client.get(reverse('order_detail', args=[order.pk]))
+
+    def test_requires_authentication(self, api_client):
+        response = api_client.get(ORDER_LIST_URL)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+class TestSellerSales:
+    def test_lists_only_my_sales(self, auth_client, user):
+        sale = full_order(seller=user)
+        full_order(buyer=user)
+
+        response = auth_client.get(SALE_LIST_URL)
+
+        assert result_ids(response) == [sale.pk]
+
+    def test_detail_shows_buyer_and_shipping(self, auth_client, user):
+        sale = full_order(seller=user)
+
+        response = auth_client.get(reverse('sale_detail', args=[sale.pk]))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['buyer']['username'] == sale.buyer.username
+        assert response.data['shipping_address']['full_name'] == (
+            sale.shipping_full_name
+        )
+
+    def test_cannot_see_own_purchase_as_a_sale(self, auth_client, user):
+        purchase = full_order(buyer=user)
+
+        response = auth_client.get(reverse('sale_detail', args=[purchase.pk]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_list_query_count_does_not_grow(
+        self, auth_client, user, django_assert_num_queries
+    ):
+        for _ in range(4):
+            full_order(seller=user)
+
+        with django_assert_num_queries(3):
+            auth_client.get(SALE_LIST_URL)
