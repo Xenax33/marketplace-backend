@@ -26,27 +26,37 @@ def generate_otp():
     return f'{secrets.randbelow(10**length):0{length}d}'
 
 
-def send_otp(phone_number, purpose):
-    now = timezone.now()
-    latest_otp = (
-        PhoneOTP.objects.filter(phone_number=phone_number, purpose=purpose)
-        .order_by('-created_at')
-        .first()
-    )
-    if latest_otp:
-        available_at = latest_otp.created_at + settings.OTP_RESEND_COOLDOWN
-        if available_at > now:
-            raise Throttled(
-                wait=math.ceil((available_at - now).total_seconds())
-            )
+def lock_otp_sending(phone_number, purpose):
+    with transaction.get_connection().cursor() as cursor:
+        cursor.execute(
+            'SELECT pg_advisory_xact_lock(hashtext(%s))',
+            [f'otp:{phone_number}:{purpose}'],
+        )
 
-    code = generate_otp()
-    PhoneOTP.objects.create(
-        phone_number=phone_number,
-        purpose=purpose,
-        code_hash=hash_otp(code),
-        expires_at=now + settings.OTP_EXPIRY,
-    )
+
+def send_otp(phone_number, purpose):
+    with transaction.atomic():
+        lock_otp_sending(phone_number, purpose)
+        now = timezone.now()
+        latest_otp = (
+            PhoneOTP.objects.filter(phone_number=phone_number, purpose=purpose)
+            .order_by('-created_at')
+            .first()
+        )
+        if latest_otp:
+            available_at = latest_otp.created_at + settings.OTP_RESEND_COOLDOWN
+            if available_at > now:
+                raise Throttled(
+                    wait=math.ceil((available_at - now).total_seconds())
+                )
+
+        code = generate_otp()
+        PhoneOTP.objects.create(
+            phone_number=phone_number,
+            purpose=purpose,
+            code_hash=hash_otp(code),
+            expires_at=now + settings.OTP_EXPIRY,
+        )
     import_string(settings.OTP_SENDER)().send(phone_number, code)
 
 
