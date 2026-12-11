@@ -14,6 +14,7 @@ Django REST API for an OLX-style marketplace where every user can buy and sell.
 uv sync
 cp .env.example .env
 createdb marketplace
+uv run python manage.py migrate
 uv run pre-commit install
 uv run python manage.py runserver
 ```
@@ -25,6 +26,9 @@ uv run python -c "from django.core.management.utils import get_random_secret_key
 ```
 
 API docs are served at `/api/docs/` while the server is running.
+
+With `DEBUG=True`, Silk is available at `/silk/` for request and query profiling,
+and Django Debug Toolbar appears on HTML pages (admin, browsable API).
 
 ## Tests
 
