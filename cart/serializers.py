@@ -2,6 +2,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from cart import services
 from cart.models import CartItem
 from core.serializers import BaseModelSerializer
 from products.models import Product
@@ -82,30 +83,14 @@ class CartItemCreateSerializer(BaseModelSerializer):
             raise serializers.ValidationError(
                 {'product': ['This product is not available.']}
             )
-
-        existing = CartItem.objects.filter(
-            user_id=user.pk, product_id=product.pk
-        ).first()
-        in_cart = existing.quantity if existing else 0
-        if in_cart + attrs['quantity'] > product.quantity:
-            raise serializers.ValidationError(
-                {
-                    'quantity': [
-                        f'Only {product.quantity} available '
-                        f'({in_cart} already in your cart).'
-                    ]
-                }
-            )
-        attrs['existing_item'] = existing
         return attrs
 
     def create(self, validated_data):
-        existing = validated_data.pop('existing_item')
-        if existing is None:
-            return super().create(validated_data)
-        existing.quantity += validated_data['quantity']
-        existing.save(update_fields=['quantity', 'updated_at'])
-        return existing
+        return services.add_to_cart(
+            user=validated_data['user'],
+            product=validated_data['product'],
+            quantity=validated_data['quantity'],
+        )
 
 
 class SellerCartSerializer(serializers.Serializer):
