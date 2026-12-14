@@ -1,7 +1,7 @@
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from django_filters.rest_framework import DjangoFilterBackend
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status
 from rest_framework.generics import (
     GenericAPIView,
@@ -29,6 +29,9 @@ class InboxQuerysetMixin:
         ).with_inbox_details(user_id)
 
 
+@extend_schema_view(
+    post=extend_schema(responses={201: ConversationSerializer})
+)
 class ConversationListCreateAPIView(InboxQuerysetMixin, ListCreateAPIView):
     def get_queryset(self):
         return super().get_queryset().order_by('-last_message_at', '-pk')
