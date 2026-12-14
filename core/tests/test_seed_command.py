@@ -3,12 +3,16 @@ from django.core.management import CommandError, call_command
 
 from cart.models import CartItem
 from chat.models import Conversation
+from chat.tests.factories import ConversationFactory
+from core.management.commands.seed import DEMO_PHONE_NUMBER, SEED_PHONE_PREFIX
 from notifications.models import Notification
 from orders.models import Order
+from orders.tests.factories import OrderFactory
 from products.models import Product, ProductImage
 from products.tests.factories import ProductFactory
 from reviews.models import Review
 from users.models import User
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -27,7 +31,7 @@ def debug(settings):
 
 
 def seed_users():
-    return User.objects.filter(username__startswith='seed_')
+    return User.objects.filter(phone_number__startswith=SEED_PHONE_PREFIX)
 
 
 def test_refuses_to_run_without_debug(settings):
@@ -93,3 +97,52 @@ def test_uploads_an_image_pool_once_and_reuses_it(
     assert ProductImage.objects.filter(
         product__seller__in=seed_users()
     ).exists()
+
+
+def share_records_with_a_seed_seller(user):
+    seed_seller = seed_users().exclude(phone_number=DEMO_PHONE_NUMBER).first()
+    OrderFactory(buyer=user, seller=seed_seller)
+    ConversationFactory(buyer=user, product=ProductFactory(seller=seed_seller))
+
+
+def test_real_user_with_a_seed_like_username_survives(debug):
+    real_user = UserFactory(username='seed_maria')
+
+    call_command('seed', **SMALL_RUN)
+    call_command('seed', **SMALL_RUN)
+
+    assert User.objects.filter(pk=real_user.pk).exists()
+
+
+def test_seed_usernames_avoid_real_ones(debug):
+    real_user = UserFactory(username='seed_demo')
+
+    call_command('seed', **SMALL_RUN)
+
+    demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
+    assert demo.username == 'seed_demo_1'
+    assert User.objects.filter(pk=real_user.pk).exists()
+
+
+def test_refuses_to_delete_records_shared_with_real_users(debug, user):
+    call_command('seed', **SMALL_RUN)
+    seed_ids = set(seed_users().values_list('pk', flat=True))
+    share_records_with_a_seed_seller(user)
+
+    with pytest.raises(CommandError, match='Run with --force'):
+        call_command('seed', **SMALL_RUN)
+
+    assert Order.objects.filter(buyer=user).count() == 1
+    assert Conversation.objects.filter(buyer=user).count() == 1
+    assert set(seed_users().values_list('pk', flat=True)) == seed_ids
+
+
+def test_force_deletes_records_shared_with_real_users(debug, user):
+    call_command('seed', **SMALL_RUN)
+    share_records_with_a_seed_seller(user)
+
+    call_command('seed', **{**SMALL_RUN, 'force': True})
+
+    assert not Order.objects.filter(buyer=user).exists()
+    assert not Conversation.objects.filter(buyer=user).exists()
+    assert User.objects.filter(pk=user.pk).exists()

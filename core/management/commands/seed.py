@@ -26,8 +26,9 @@ from reviews.models import Review
 from users.models import Address, PhoneOTP, User
 
 SEED_PREFIX = 'seed_'
+SEED_PHONE_PREFIX = '+1650555'
 DEMO_USERNAME = 'seed_demo'
-DEMO_PHONE_NUMBER = '+16505550000'
+DEMO_PHONE_NUMBER = f'{SEED_PHONE_PREFIX}0000'
 SEED_PASSWORD = 'Marketplace-2026!'
 PRODUCT_IMAGE_COUNT = 30
 AVATAR_COUNT = 12
@@ -171,12 +172,32 @@ class Command(BaseCommand):
             action='store_true',
             help='Skip Cloudinary uploads; products and avatars get no image.',
         )
+        parser.add_argument(
+            '--force',
+            action='store_true',
+            help='Also delete orders and chats shared with real users.',
+        )
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError('Seeding is only allowed with DEBUG=True.')
         if options['users'] < 2:
             raise CommandError('--users must be at least 2.')
+
+        seed_user_ids = list(
+            User.all_objects.filter(
+                phone_number__startswith=SEED_PHONE_PREFIX
+            ).values_list('pk', flat=True)
+        )
+        shared_orders, shared_chats = self.count_shared_with_real_users(
+            seed_user_ids
+        )
+        if (shared_orders or shared_chats) and not options['force']:
+            raise CommandError(
+                f'Re-seeding would delete {shared_orders} order(s) and '
+                f'{shared_chats} conversation(s) shared with real users. '
+                'Run with --force to delete them anyway.'
+            )
 
         random.seed(options['random_seed'])
         self.faker = Faker()
@@ -191,7 +212,7 @@ class Command(BaseCommand):
             avatars = self.upload_pool('avatar', AVATAR_COUNT, self.avatar_url)
 
         with transaction.atomic():
-            removed = self.remove_seed_data()
+            removed = self.remove_seed_data(seed_user_ids)
             users = self.create_users(options['users'], avatars)
             products = self.create_products(options['products'], users, images)
             orders = self.create_orders(options['orders'], users)
@@ -231,12 +252,21 @@ class Command(BaseCommand):
             for index in range(count)
         ]
 
-    def remove_seed_data(self):
-        user_ids = list(
-            User.all_objects.filter(
-                username__startswith=SEED_PREFIX
-            ).values_list('pk', flat=True)
-        )
+    def count_shared_with_real_users(self, user_ids):
+        buyer_is_seed = Q(buyer_id__in=user_ids)
+        seller_is_seed = Q(seller_id__in=user_ids)
+        shared_orders = Order.all_objects.filter(
+            (buyer_is_seed & ~seller_is_seed)
+            | (seller_is_seed & ~buyer_is_seed)
+        ).count()
+        product_seller_is_seed = Q(product__seller_id__in=user_ids)
+        shared_chats = Conversation.all_objects.filter(
+            (buyer_is_seed & ~product_seller_is_seed)
+            | (product_seller_is_seed & ~buyer_is_seed)
+        ).count()
+        return shared_orders, shared_chats
+
+    def remove_seed_data(self, user_ids):
         involves_seed_order = Q(order__buyer_id__in=user_ids) | Q(
             order__seller_id__in=user_ids
         )
@@ -283,10 +313,10 @@ class Command(BaseCommand):
                 username, phone_number = DEMO_USERNAME, DEMO_PHONE_NUMBER
             else:
                 username = f'{SEED_PREFIX}{first_name.lower()}{index}'
-                phone_number = f'+1650555{index:04d}'
+                phone_number = f'{SEED_PHONE_PREFIX}{index:04d}'
             user = User.objects.create_user(
                 phone_number=phone_number,
-                username=username,
+                username=self.available_username(username),
                 password=SEED_PASSWORD,
                 first_name=first_name,
                 last_name=last_name,
@@ -297,6 +327,13 @@ class Command(BaseCommand):
             self.create_addresses(user)
             users.append(user)
         return users
+
+    def available_username(self, username):
+        candidate, suffix = username, 1
+        while User.all_objects.filter(username__iexact=candidate).exists():
+            candidate = f'{username}_{suffix}'
+            suffix += 1
+        return candidate
 
     def create_addresses(self, user):
         for position in range(random.randint(1, 2)):
@@ -352,7 +389,10 @@ class Command(BaseCommand):
     def available_products(self, buyer):
         return list(
             Product.objects.browsable()
-            .filter(seller__username__startswith=SEED_PREFIX, quantity__gt=0)
+            .filter(
+                seller__phone_number__startswith=SEED_PHONE_PREFIX,
+                quantity__gt=0,
+            )
             .exclude(seller_id=buyer.pk)
         )
 

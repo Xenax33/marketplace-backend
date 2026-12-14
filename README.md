@@ -40,6 +40,8 @@ Creates demo users, products with photos, orders in every status, reviews, carts
 chats (only with `DEBUG=True`). Running it again replaces the previous demo data; your own
 data is never touched. Log in as `+16505550000` (the OTP prints in the `runserver` console).
 Options: `--users`, `--products`, `--orders`, `--conversations`, `--no-images`.
+If you bought from or chatted with a demo user, re-seeding stops instead of deleting that
+order or chat; add `--force` to delete them anyway.
 
 ## Tests
 
