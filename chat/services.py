@@ -3,10 +3,12 @@ from django.utils import timezone
 
 from chat.models import Conversation, Message
 from notifications.models import Notification
+from users.models import User
 
 
 def start_conversation(buyer, product, body):
     with transaction.atomic():
+        User.all_objects.select_for_update().get(pk=buyer.pk)
         conversation = Conversation.objects.filter(
             buyer_id=buyer.pk, product_id=product.pk
         ).first()
@@ -21,6 +23,7 @@ def start_conversation(buyer, product, body):
 def send_message(conversation, sender, body):
     recipient_id = conversation.other_participant_id(sender.pk)
     with transaction.atomic():
+        Conversation.all_objects.select_for_update().get(pk=conversation.pk)
         recipient_had_unread = (
             conversation.messages.filter(read_at__isnull=True)
             .exclude(sender_id=recipient_id)
