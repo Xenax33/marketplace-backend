@@ -23,10 +23,11 @@ from payments import gateway
 from payments.models import Payment
 from products.models import Category, Product, ProductImage
 from reviews.models import Review
+from users.constants import RESERVED_PHONE_PREFIX
 from users.models import Address, PhoneOTP, User
 
 SEED_PREFIX = 'seed_'
-SEED_PHONE_PREFIX = '+1650555'
+SEED_PHONE_PREFIX = RESERVED_PHONE_PREFIX
 DEMO_USERNAME = 'seed_demo'
 DEMO_PHONE_NUMBER = f'{SEED_PHONE_PREFIX}0000'
 SEED_PASSWORD = 'Marketplace-2026!'
