@@ -17,6 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.serializers import BaseModelSerializer
 from core.validators import validate_image
+from users.constants import RESERVED_EMAIL_DOMAIN
 from users.managers import INVALID_OTP_MESSAGE
 from users.models import OTP, Address, User
 
@@ -56,6 +57,10 @@ class SignupSerializer(BaseModelSerializer):
         }
 
     def validate_email(self, value):
+        if value.endswith(f'@{RESERVED_EMAIL_DOMAIN}'):
+            raise serializers.ValidationError(
+                'This email domain is reserved and cannot be used.'
+            )
         user = User.all_objects.filter(email=value).first()
         if user is None:
             return value
