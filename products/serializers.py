@@ -6,6 +6,7 @@ from rest_framework import serializers
 from core.serializers import BaseModelSerializer
 from core.validators import validate_image
 from products.models import Category, Product, ProductImage
+from products.services import upload_product_image
 from users.models import User
 from users.serializers import PublicProfileSerializer
 
@@ -67,6 +68,8 @@ class ProductImageSerializer(BaseModelSerializer):
         extra_kwargs = {'position': {'required': False, 'min_value': 0}}
 
     def create(self, validated_data):
+        ensure_room_for_image(validated_data['product'])
+        validated_data['image'] = upload_product_image(validated_data['image'])
         with transaction.atomic():
             return self.create_locked(validated_data)
 
@@ -74,15 +77,7 @@ class ProductImageSerializer(BaseModelSerializer):
         product = Product.objects.select_for_update().get(
             pk=validated_data['product'].pk
         )
-        if product.images.count() >= MAX_PRODUCT_IMAGES:
-            raise serializers.ValidationError(
-                {
-                    'image': [
-                        f'A product can have at most {MAX_PRODUCT_IMAGES} '
-                        'images.'
-                    ]
-                }
-            )
+        ensure_room_for_image(product)
         if 'position' not in validated_data:
             last_position = product.images.aggregate(Max('position'))[
                 'position__max'
@@ -91,6 +86,17 @@ class ProductImageSerializer(BaseModelSerializer):
                 0 if last_position is None else last_position + 1
             )
         return super().create(validated_data)
+
+
+def ensure_room_for_image(product):
+    if product.images.count() >= MAX_PRODUCT_IMAGES:
+        raise serializers.ValidationError(
+            {
+                'image': [
+                    f'A product can have at most {MAX_PRODUCT_IMAGES} images.'
+                ]
+            }
+        )
 
 
 class ProductImagePositionSerializer(ProductImageSerializer):
