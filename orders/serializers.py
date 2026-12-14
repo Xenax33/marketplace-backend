@@ -52,6 +52,9 @@ class OrderItemSerializer(BaseModelSerializer):
 
 
 class OrderStatusHistorySerializer(BaseModelSerializer):
+    from_status = serializers.ChoiceField(
+        choices=Order.Status.choices, allow_blank=True, read_only=True
+    )
     changed_by = serializers.SlugRelatedField(
         slug_field='username', read_only=True
     )
