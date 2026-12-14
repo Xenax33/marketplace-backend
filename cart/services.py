@@ -1,7 +1,11 @@
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from django.db import transaction
+from rest_framework.exceptions import ValidationError
+
 from cart.models import CartItem
+from users.models import User
 
 
 @dataclass
@@ -41,3 +45,28 @@ def get_cart(user):
         ),
         item_count=sum(item.quantity for item in items),
     )
+
+
+def add_to_cart(user, product, quantity):
+    with transaction.atomic():
+        User.all_objects.select_for_update().get(pk=user.pk)
+        existing = CartItem.objects.filter(
+            user_id=user.pk, product_id=product.pk
+        ).first()
+        in_cart = existing.quantity if existing else 0
+        if in_cart + quantity > product.quantity:
+            raise ValidationError(
+                {
+                    'quantity': [
+                        f'Only {product.quantity} available '
+                        f'({in_cart} already in your cart).'
+                    ]
+                }
+            )
+        if existing is None:
+            return CartItem.objects.create(
+                user=user, product=product, quantity=quantity
+            )
+        existing.quantity += quantity
+        existing.save(update_fields=['quantity', 'updated_at'])
+        return existing
