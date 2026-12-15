@@ -1,7 +1,8 @@
 from decimal import Decimal
 
 import pytest
-from core.tests.fakes import FAKE_PUBLIC_ID
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from rest_framework import status
 
@@ -107,7 +108,7 @@ class TestProductBrowse:
         card = response.data['results'][0]
         assert card['seller']['username'] == product.seller.username
         assert card['category'] == product.category.slug
-        assert card['cover_image'] == cover.image.url
+        assert card['cover_image'] == (f'http://testserver{cover.image.url}')
         assert 'description' not in card
 
     def test_card_without_images_has_no_cover(self, api_client):
@@ -142,6 +143,19 @@ class TestProductDetail:
             second.pk,
         ]
         assert 'phone_number' not in response.data['seller']
+
+    def test_image_urls_are_absolute(self, api_client):
+        product = ProductFactory()
+        image = ProductImageFactory(product=product)
+
+        response = api_client.get(product_url(product))
+
+        assert response.data['images'][0]['image'] == (
+            f'http://testserver{image.image.url}'
+        )
+        assert response.data['cover_image'] == (
+            f'http://testserver{image.image.url}'
+        )
 
     def test_sold_out_product_is_viewable(self, api_client):
         product = ProductFactory(quantity=0)
@@ -390,9 +404,7 @@ class TestMyProductUpdate:
 
 
 class TestMyProductImages:
-    def test_uploads_append_in_order(
-        self, auth_client, user, make_image, fake_cloudinary_upload
-    ):
+    def test_uploads_append_in_order(self, auth_client, user, make_image):
         product = ProductFactory(seller=user)
 
         first = auth_client.post(
@@ -404,8 +416,25 @@ class TestMyProductImages:
 
         assert first.status_code == status.HTTP_201_CREATED
         assert (first.data['position'], second.data['position']) == (0, 1)
-        assert FAKE_PUBLIC_ID in first.data['image']
-        assert fake_cloudinary_upload[0]['folder'] == 'products'
+        stored = ProductImage.objects.get(pk=first.data['id'])
+        assert stored.image.name.startswith('products/')
+        assert default_storage.exists(stored.image.name)
+        assert first.data['image'] == (
+            f'http://testserver/media/{stored.image.name}'
+        )
+
+    def test_rejects_a_file_that_is_not_an_image(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.post(
+            images_url(product),
+            {'image': SimpleUploadedFile('photo.png', b'not an image')},
+            format='multipart',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'image'}
+        assert not ProductImage.objects.filter(product=product).exists()
 
     def test_rejects_more_than_max_images(self, auth_client, user, make_image):
         product = ProductFactory(seller=user)
