@@ -184,6 +184,9 @@ class Command(BaseCommand):
             raise CommandError('Seeding is only allowed with DEBUG=True.')
         if options['users'] < 2:
             raise CommandError('--users must be at least 2.')
+        for count_option in ('products', 'orders', 'conversations'):
+            if options[count_option] < 0:
+                raise CommandError(f'--{count_option} cannot be negative.')
 
         seed_user_ids = list(
             User.all_objects.filter(
