@@ -1,7 +1,6 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from chat import services
 from chat.models import Conversation, Message
 from core.serializers import BaseModelSerializer
 from products.models import Product
@@ -67,7 +66,7 @@ class ConversationStartSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         user = self.context['request'].user
-        conversation = services.start_conversation(
+        conversation = Conversation.objects.start(
             buyer=user,
             product=validated_data['product'],
             body=validated_data['body'],
@@ -94,10 +93,8 @@ class MessageSerializer(BaseModelSerializer):
         return message.sender_id == self.context['request'].user.pk
 
     def create(self, validated_data):
-        return services.send_message(
-            conversation=validated_data['conversation'],
-            sender=validated_data['sender'],
-            body=validated_data['body'],
+        return validated_data['conversation'].send_message(
+            sender=validated_data['sender'], body=validated_data['body']
         )
 
 

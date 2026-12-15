@@ -1,7 +1,8 @@
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Max, OuterRef, Q, Subquery
+from django.utils import timezone
 
-from core.managers import SoftDeleteQuerySet
+from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 from products.models import ProductImage
 
 
@@ -36,3 +37,28 @@ class ConversationQuerySet(SoftDeleteQuerySet):
                 unread_count=Count('messages', filter=unread_for_user),
             )
         )
+
+
+class ConversationManager(
+    SoftDeleteManager.from_queryset(ConversationQuerySet)
+):
+    def start(self, buyer, product, body):
+        user_model = self.model._meta.get_field('buyer').related_model
+        with transaction.atomic():
+            user_model.all_objects.select_for_update().get(pk=buyer.pk)
+            conversation = self.filter(
+                buyer_id=buyer.pk, product_id=product.pk
+            ).first()
+            if conversation is None:
+                conversation = self.create(buyer=buyer, product=product)
+            conversation.send_message(buyer, body)
+        return conversation
+
+
+class MessageQuerySet(SoftDeleteQuerySet):
+    def unread_for(self, user_id):
+        return self.filter(read_at__isnull=True).exclude(sender_id=user_id)
+
+    def mark_read(self):
+        now = timezone.now()
+        return self.update(read_at=now, updated_at=now)
