@@ -6,20 +6,9 @@ from orders.models import Order, OrderItem, OrderStatusHistory
 from payments.models import Payment
 from payments.serializers import CardSerializer, PaymentSerializer
 from products.serializers import ProductSellerSerializer
-from users.models import Address
-
-
-class OwnAddressField(serializers.PrimaryKeyRelatedField):
-    def get_queryset(self):
-        return (
-            super()
-            .get_queryset()
-            .filter(user_id=self.context['request'].user.pk)
-        )
 
 
 class CheckoutSerializer(serializers.Serializer):
-    address = OwnAddressField(queryset=Address.objects.all())
     payment_method = serializers.ChoiceField(choices=Payment.Method.choices)
     card = CardSerializer(required=False)
     expected_total = serializers.DecimalField(max_digits=12, decimal_places=2)

@@ -129,6 +129,33 @@ class TestProductQuantity:
         assert set(error.value.message_dict) == {'quantity'}
 
 
+class TestRemoveStock:
+    def test_reduces_quantity(self):
+        product = ProductFactory(quantity=5)
+
+        product.remove_stock(2)
+
+        product.refresh_from_db()
+        assert product.quantity == 3
+        assert product.status == ACTIVE
+
+    def test_last_unit_marks_product_sold_out(self):
+        product = ProductFactory(quantity=2)
+
+        product.remove_stock(2)
+
+        product.refresh_from_db()
+        assert product.quantity == 0
+        assert product.status == Product.Status.SOLD_OUT
+
+    def test_cannot_go_below_zero(self):
+        product = ProductFactory(quantity=1)
+
+        with pytest.raises(IntegrityError, match='quantity'):
+            with transaction.atomic():
+                product.remove_stock(2)
+
+
 class TestStr:
     def test_str_methods(self):
         image = ProductImageFactory(position=2)

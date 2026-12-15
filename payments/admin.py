@@ -7,7 +7,8 @@ from payments.models import Payment
 @admin.register(Payment)
 class PaymentAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        '__str__',
+        'id',
+        'order',
         'method',
         'status',
         'amount',
@@ -16,6 +17,7 @@ class PaymentAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         'is_deleted',
     )
     list_filter = ('method', 'status')
+    list_select_related = ('order',)
     search_fields = ('transaction_id', 'order__id')
     ordering = ('-created_at',)
     readonly_fields = (

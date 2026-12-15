@@ -25,6 +25,15 @@ class ProductQuerySet(SoftDeleteQuerySet):
             product_image.objects.ordered_prefetch('images')
         )
 
+    def lock_for_update(self, product_ids):
+        products = (
+            self.select_related('seller', 'category')
+            .select_for_update(of=('self',))
+            .filter(pk__in=product_ids)
+            .order_by('pk')
+        )
+        return {product.pk: product for product in products}
+
     def with_card_relations(self):
         return self.select_related('seller', 'category').with_images()
 

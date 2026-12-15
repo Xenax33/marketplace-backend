@@ -1,6 +1,7 @@
 from django.db import models
 
 from core.models import BaseModel
+from payments.managers import PaymentManager
 
 
 class Payment(BaseModel):
@@ -22,6 +23,8 @@ class Payment(BaseModel):
     card_last4 = models.CharField(max_length=4, blank=True)
     transaction_id = models.CharField(max_length=64, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+
+    objects = PaymentManager()
 
     def __str__(self):
         return f'{self.get_method_display()} payment for order {self.order_id}'

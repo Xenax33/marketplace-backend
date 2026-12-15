@@ -4,7 +4,7 @@ from django.http import Http404
 from rest_framework import status
 from rest_framework.exceptions import NotAuthenticated, ValidationError
 
-from core.exceptions import CooldownError, api_exception_handler
+from core.exceptions import ConflictError, CooldownError, api_exception_handler
 
 
 class HandlerTest:
@@ -44,6 +44,21 @@ class TestCooldownError(HandlerTest):
         assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert response['Retry-After'] == '42'
         assert '42 seconds' in response.data['detail']
+
+
+class TestConflictError(HandlerTest):
+    def test_becomes_a_409_with_its_message(self):
+        response = self.handle(ConflictError('Prices changed.'))
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.data == {'detail': 'Prices changed.'}
+
+    def test_has_a_default_message(self):
+        response = self.handle(ConflictError())
+
+        assert response.data == {
+            'detail': 'The request conflicts with the current state.'
+        }
 
 
 class TestOtherExceptions(HandlerTest):

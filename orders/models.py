@@ -3,9 +3,8 @@ from django.db import models
 from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
 
-from core.managers import SoftDeleteManager
 from core.models import BaseModel
-from orders.managers import OrderQuerySet
+from orders.managers import OrderManager, OrderQuerySet
 from products.models import Product
 
 
@@ -40,7 +39,7 @@ class Order(BaseModel):
     shipping_postal_code = models.CharField(max_length=20, blank=True)
     shipping_country = CountryField()
 
-    objects = SoftDeleteManager.from_queryset(OrderQuerySet)()
+    objects = OrderManager()
     all_objects = models.Manager.from_queryset(OrderQuerySet)()
 
     def __str__(self):
