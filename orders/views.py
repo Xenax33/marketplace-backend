@@ -7,7 +7,6 @@ from rest_framework.generics import (
 )
 from rest_framework.response import Response
 
-from orders import services
 from orders.models import Order
 from orders.serializers import (
     CheckoutResponseSerializer,
@@ -24,14 +23,15 @@ class CheckoutAPIView(GenericAPIView):
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        orders = services.checkout(
+        orders = Order.objects.checkout(
             buyer=request.user, **serializer.validated_data
         )
         detailed_orders = Order.objects.for_detail().filter(
             pk__in=[order.pk for order in orders]
         )
         response = CheckoutResponseSerializer(
-            {'orders': detailed_orders.order_by('pk')}
+            {'orders': detailed_orders.order_by('pk')},
+            context=self.get_serializer_context(),
         )
         return Response(response.data, status=status.HTTP_201_CREATED)
 
