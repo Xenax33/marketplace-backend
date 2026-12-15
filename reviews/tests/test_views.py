@@ -124,6 +124,70 @@ class TestCreateReview:
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_invalid_body_on_other_users_order_returns_404(self, auth_client):
+        order = OrderFactory(status=DELIVERED)
+
+        response = post_review(auth_client, order, rating=99)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize('rating', [1, 5])
+    def test_accepts_boundary_ratings(self, auth_client, user, rating):
+        order = OrderFactory(buyer=user, status=DELIVERED)
+
+        response = post_review(auth_client, order, rating=rating)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert Review.objects.get().rating == rating
+
+    def test_accepts_comment_of_maximum_length(self, auth_client, user):
+        order = OrderFactory(buyer=user, status=DELIVERED)
+
+        response = post_review(
+            auth_client, order, comment='x' * MAX_COMMENT_LENGTH
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    @pytest.mark.parametrize(
+        ('field', 'value'),
+        [('rating', -1), ('rating', None), ('comment', '   ')],
+    )
+    def test_rejects_more_invalid_input(self, auth_client, user, field, value):
+        order = OrderFactory(buyer=user, status=DELIVERED)
+
+        response = post_review(auth_client, order, **{field: value})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {field}
+        assert not Review.objects.exists()
+
+    def test_requires_rating_and_comment(self, auth_client, user):
+        order = OrderFactory(buyer=user, status=DELIVERED)
+
+        response = auth_client.post(review_url(order), {}, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'rating', 'comment'}
+
+    def test_soft_deleted_order_returns_404(self, auth_client, user):
+        order = OrderFactory(buyer=user, status=DELIVERED)
+        order.soft_delete()
+
+        response = post_review(auth_client, order)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert not Review.objects.exists()
+
+    def test_unknown_order_returns_404(self, auth_client):
+        response = auth_client.post(
+            reverse('order_review_create', args=[999999]),
+            PAYLOAD,
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 class TestSellerReviews:
     def test_lists_sellers_reviews_newest_first(self, api_client):
@@ -159,6 +223,21 @@ class TestSellerReviews:
         with django_assert_num_queries(3):
             api_client.get(seller_reviews_url(seller))
 
+    def test_seller_without_reviews_has_empty_list(self, api_client, user):
+        response = api_client.get(seller_reviews_url(user))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['count'] == 0
+
+    def test_deleted_seller_returns_404(self, api_client):
+        seller = UserFactory()
+        ReviewFactory(order__seller=seller)
+        seller.soft_delete()
+
+        response = api_client.get(seller_reviews_url(seller))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 class TestSellerRating:
     def test_public_profile_shows_average_and_count(self, api_client):
@@ -179,6 +258,41 @@ class TestSellerRating:
         )
 
         assert response.data['rating'] == {'average': None, 'count': 0}
+
+    def test_reviews_of_deleted_orders_do_not_count(self, api_client):
+        seller = UserFactory()
+        ReviewFactory(order__seller=seller, rating=5)
+        hidden = ReviewFactory(order__seller=seller, rating=1)
+        hidden.order.soft_delete()
+
+        profile = api_client.get(
+            reverse('public_profile', args=[seller.username])
+        )
+        reviews = api_client.get(seller_reviews_url(seller))
+
+        assert profile.data['rating'] == {'average': 5.0, 'count': 1}
+        assert hidden.pk not in [r['id'] for r in reviews.data['results']]
+        assert reviews.data['count'] == 1
+
+    @pytest.mark.parametrize(
+        ('ratings', 'average'),
+        [((5,), 5.0), ((1, 2), 1.5), ((4, 4, 5), 4.3), ((1, 1, 2), 1.3)],
+    )
+    def test_average_is_rounded_to_one_decimal(
+        self, api_client, ratings, average
+    ):
+        seller = UserFactory()
+        for rating in ratings:
+            ReviewFactory(order__seller=seller, rating=rating)
+
+        response = api_client.get(
+            reverse('public_profile', args=[seller.username])
+        )
+
+        assert response.data['rating'] == {
+            'average': average,
+            'count': len(ratings),
+        }
 
 
 class TestOrderDetailReview:
@@ -201,29 +315,8 @@ class TestOrderDetailReview:
         assert response.data['review'] is None
 
 
-def test_str():
-    review = ReviewFactory(rating=4)
+class TestReviewStr:
+    def test_shows_rating_and_order(self):
+        review = ReviewFactory(rating=4)
 
-    assert str(review) == f'4-star review of order {review.order_id}'
-
-
-def test_invalid_body_on_other_users_order_returns_404(auth_client):
-    order = OrderFactory(status=DELIVERED)
-
-    response = post_review(auth_client, order, rating=99)
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_reviews_of_deleted_orders_do_not_count(api_client):
-    seller = UserFactory()
-    ReviewFactory(order__seller=seller, rating=5)
-    hidden = ReviewFactory(order__seller=seller, rating=1)
-    hidden.order.soft_delete()
-
-    profile = api_client.get(reverse('public_profile', args=[seller.username]))
-    reviews = api_client.get(seller_reviews_url(seller))
-
-    assert profile.data['rating'] == {'average': 5.0, 'count': 1}
-    assert hidden.pk not in [r['id'] for r in reviews.data['results']]
-    assert reviews.data['count'] == 1
+        assert str(review) == f'4-star review of order {review.order_id}'

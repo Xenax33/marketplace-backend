@@ -16,36 +16,39 @@ UPLOAD_SECONDS = 1
 MAX_LOCK_WAIT_SECONDS = 0.5
 
 
-def test_upload_does_not_hold_the_product_lock(monkeypatch):
-    product = ProductFactory()
-    upload_started = threading.Event()
+class TestImageUploadLock:
+    def test_upload_does_not_hold_the_product_lock(self, monkeypatch):
+        product = ProductFactory()
+        upload_started = threading.Event()
 
-    def slow_upload(file, **options):
-        upload_started.set()
-        time.sleep(UPLOAD_SECONDS)
-        return fake_cloudinary_resource()
+        def slow_upload(file, **options):
+            upload_started.set()
+            time.sleep(UPLOAD_SECONDS)
+            return fake_cloudinary_resource()
 
-    monkeypatch.setattr('cloudinary.uploader.upload_resource', slow_upload)
+        monkeypatch.setattr('cloudinary.uploader.upload_resource', slow_upload)
 
-    def upload_image():
-        try:
-            ProductImageSerializer().create(
-                {
-                    'product': product,
-                    'image': SimpleUploadedFile('photo.png', b'image-bytes'),
-                }
-            )
-        finally:
-            connection.close()
+        def upload_image():
+            try:
+                ProductImageSerializer().create(
+                    {
+                        'product': product,
+                        'image': SimpleUploadedFile(
+                            'photo.png', b'image-bytes'
+                        ),
+                    }
+                )
+            finally:
+                connection.close()
 
-    uploader = threading.Thread(target=upload_image)
-    uploader.start()
-    upload_started.wait(timeout=5)
-    started_at = time.monotonic()
-    with transaction.atomic():
-        Product.objects.select_for_update().get(pk=product.pk)
-    waited = time.monotonic() - started_at
-    uploader.join()
+        uploader = threading.Thread(target=upload_image)
+        uploader.start()
+        upload_started.wait(timeout=5)
+        started_at = time.monotonic()
+        with transaction.atomic():
+            Product.objects.select_for_update().get(pk=product.pk)
+        waited = time.monotonic() - started_at
+        uploader.join()
 
-    assert waited < MAX_LOCK_WAIT_SECONDS
-    assert product.images.count() == 1
+        assert waited < MAX_LOCK_WAIT_SECONDS
+        assert product.images.count() == 1
