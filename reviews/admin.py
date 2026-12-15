@@ -6,7 +6,7 @@ from reviews.models import Review
 
 @admin.register(Review)
 class ReviewAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
-    list_display = ('__str__', 'order', 'rating', 'created_at', 'is_deleted')
+    list_display = ('id', 'order', 'rating', 'created_at', 'is_deleted')
     list_filter = ('rating',)
     list_select_related = ('order',)
     search_fields = ('comment', '=order__id')

@@ -1,16 +1,12 @@
-from django.db import transaction
-from django.db.models import Max
 from drf_spectacular.extensions import OpenApiSerializerFieldExtension
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
 from core.validators import validate_image
 from products.models import Category, Product, ProductImage
-from products.services import upload_product_image
 from users.models import User
 from users.serializers import PublicProfileSerializer
 
-MAX_PRODUCT_IMAGES = 5
 EDITABLE_STATUS_CHOICES = (
     (Product.Status.ACTIVE, Product.Status.ACTIVE.label),
     (Product.Status.HIDDEN, Product.Status.HIDDEN.label),
@@ -68,34 +64,10 @@ class ProductImageSerializer(BaseModelSerializer):
         extra_kwargs = {'position': {'required': False, 'min_value': 0}}
 
     def create(self, validated_data):
-        ensure_room_for_image(validated_data['product'])
-        validated_data['image'] = upload_product_image(validated_data['image'])
-        with transaction.atomic():
-            return self.create_locked(validated_data)
-
-    def create_locked(self, validated_data):
-        product = Product.objects.select_for_update().get(
-            pk=validated_data['product'].pk
-        )
-        ensure_room_for_image(product)
-        if 'position' not in validated_data:
-            last_position = product.images.aggregate(Max('position'))[
-                'position__max'
-            ]
-            validated_data['position'] = (
-                0 if last_position is None else last_position + 1
-            )
-        return super().create(validated_data)
-
-
-def ensure_room_for_image(product):
-    if product.images.count() >= MAX_PRODUCT_IMAGES:
-        raise serializers.ValidationError(
-            {
-                'image': [
-                    f'A product can have at most {MAX_PRODUCT_IMAGES} images.'
-                ]
-            }
+        return ProductImage.objects.add(
+            product=validated_data['product'],
+            image=validated_data['image'],
+            position=validated_data.get('position'),
         )
 
 

@@ -5,6 +5,7 @@ from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.db.models import Avg, Count, Q
 from django.utils import timezone
 
 from core.exceptions import CooldownError
@@ -12,6 +13,9 @@ from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 
 INVALID_OTP_MESSAGE = 'Invalid or expired code.'
 ADDRESS_EXISTS_MESSAGE = 'You already have an address.'
+PUBLISHED_REVIEW = Q(
+    sales__deleted_at__isnull=True, sales__reviews__deleted_at__isnull=True
+)
 ACCOUNT_TAKEN_MESSAGE = (
     'This email or username was just registered. Please try again.'
 )
@@ -37,6 +41,14 @@ class UserManager(SoftDeleteManager, BaseUserManager):
 
     def get_by_natural_key(self, username):
         return self.get(**{f'{self.model.USERNAME_FIELD}__iexact': username})
+
+    def with_rating(self):
+        return self.annotate(
+            rating_average=Avg(
+                'sales__reviews__rating', filter=PUBLISHED_REVIEW
+            ),
+            rating_count=Count('sales__reviews', filter=PUBLISHED_REVIEW),
+        )
 
     def register(self, email, username, password):
         try:

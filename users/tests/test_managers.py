@@ -2,6 +2,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import OperationalError
 
+from reviews.tests.factories import ReviewFactory
 from users.models import Address, User
 from users.tests.factories import AddressFactory, UserFactory
 
@@ -176,3 +177,41 @@ class TestAddressCreateForUser:
         assert not Address.objects.exists()
         Address.objects.create_for_user(user, **ADDRESS_FIELDS)
         assert Address.objects.count() == 1
+
+
+class TestWithRating:
+    def rated(self, seller):
+        return User.objects.with_rating().get(pk=seller.pk)
+
+    def test_averages_and_counts_reviews_of_the_sellers_orders(self):
+        seller = UserFactory()
+        for rating in (5, 4, 4):
+            ReviewFactory(order__seller=seller, rating=rating)
+
+        user = self.rated(seller)
+
+        assert user.rating_count == 3
+        assert user.rating_average == pytest.approx(13 / 3)
+
+    def test_seller_without_reviews_has_no_average(self):
+        user = self.rated(UserFactory())
+
+        assert user.rating_count == 0
+        assert user.rating_average is None
+
+    def test_ignores_soft_deleted_reviews_and_orders(self):
+        seller = UserFactory()
+        ReviewFactory(order__seller=seller, rating=5)
+        ReviewFactory(order__seller=seller, rating=1).soft_delete()
+        ReviewFactory(order__seller=seller, rating=1).order.soft_delete()
+
+        user = self.rated(seller)
+
+        assert user.rating_count == 1
+        assert user.rating_average == 5
+
+    def test_reviews_given_as_a_buyer_do_not_count(self):
+        buyer = UserFactory()
+        ReviewFactory(order__buyer=buyer, rating=1)
+
+        assert self.rated(buyer).rating_count == 0
