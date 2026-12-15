@@ -1,5 +1,6 @@
 from cloudinary.models import CloudinaryField
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from core.models import BaseModel
@@ -14,6 +15,21 @@ class Category(BaseModel):
 
     def __str__(self):
         return self.name
+
+    def validate_unique(self, exclude=None):
+        exclude = set(exclude or ())
+        super().validate_unique(exclude=exclude)
+        if 'slug' in exclude:
+            return
+        slug_taken = (
+            Category.all_objects.filter(slug=self.slug)
+            .exclude(pk=self.pk)
+            .exists()
+        )
+        if slug_taken:
+            raise ValidationError(
+                {'slug': 'A category with this slug already exists.'}
+            )
 
 
 class Listing(BaseModel):
