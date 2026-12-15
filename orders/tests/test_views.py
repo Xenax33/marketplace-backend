@@ -1,4 +1,5 @@
 import pytest
+import time_machine
 from django.urls import reverse
 from rest_framework import status
 
@@ -88,6 +89,43 @@ class TestBuyerOrders:
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_detail_lists_status_history_oldest_first(self, auth_client, user):
+        order = OrderFactory(buyer=user)
+        PaymentFactory(order=order)
+        with time_machine.travel('2030-01-01 10:00'):
+            OrderStatusHistoryFactory(
+                order=order, from_status='', to_status='pending'
+            )
+        with time_machine.travel('2030-01-02 10:00'):
+            OrderStatusHistoryFactory(
+                order=order, from_status='pending', to_status='confirmed'
+            )
+
+        response = auth_client.get(reverse('order_detail', args=[order.pk]))
+
+        assert [
+            entry['to_status'] for entry in response.data['status_history']
+        ] == ['pending', 'confirmed']
+
+    def test_unknown_order_returns_404(self, auth_client):
+        response = auth_client.get(reverse('order_detail', args=[999999]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_soft_deleted_order_returns_404(self, auth_client, user):
+        order = full_order(buyer=user)
+        order.soft_delete()
+
+        response = auth_client.get(reverse('order_detail', args=[order.pk]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_empty_list_when_no_purchases(self, auth_client):
+        response = auth_client.get(ORDER_LIST_URL)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['count'] == 0
+
 
 class TestSellerSales:
     def test_lists_only_my_sales(self, auth_client, user):
@@ -124,3 +162,15 @@ class TestSellerSales:
 
         with django_assert_num_queries(3):
             auth_client.get(SALE_LIST_URL)
+
+    def test_cannot_see_other_sellers_sales(self, auth_client):
+        sale = full_order()
+
+        response = auth_client.get(reverse('sale_detail', args=[sale.pk]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_requires_authentication(self, api_client):
+        response = api_client.get(SALE_LIST_URL)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
