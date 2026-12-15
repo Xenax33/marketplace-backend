@@ -25,6 +25,7 @@ DEFAULT_APPS = [
 ]
 THIRD_PARTY_APPS = [
     'corsheaders',
+    'django_countries',
     'drf_spectacular',
     'phonenumber_field',
     'rest_framework',
@@ -75,6 +76,13 @@ if DEV_TOOLS_ENABLED:
     MIDDLEWARE = DEV_MIDDLEWARE + MIDDLEWARE
     INTERNAL_IPS = ['127.0.0.1']
 
+
+def silk_intercepts(request):
+    return request.path.startswith('/api/')
+
+
+SILKY_INTERCEPT_FUNC = silk_intercepts
+
 ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [
@@ -117,6 +125,16 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+if TESTING:
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'},
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        },
+    }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -144,6 +162,7 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'REST API for an OLX-style marketplace.',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
 }
 
 SIMPLE_JWT = {

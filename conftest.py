@@ -1,7 +1,21 @@
+import io
+
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from rest_framework.test import APIClient
 
 from users.tests.factories import UserFactory
+
+
+@pytest.fixture
+def make_image():
+    def build(image_format='PNG', name='image.png'):
+        buffer = io.BytesIO()
+        Image.new('RGB', (10, 10)).save(buffer, format=image_format)
+        return SimpleUploadedFile(name, buffer.getvalue())
+
+    return build
 
 
 @pytest.fixture

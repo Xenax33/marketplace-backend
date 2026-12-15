@@ -1,4 +1,5 @@
 import re
+from copy import copy
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
@@ -6,13 +7,15 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
 from django.db import transaction
+from django_countries.serializers import CountryFieldMixin
 from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.serializers import BaseModelSerializer
+from core.validators import validate_image
 from users.managers import INVALID_OTP_MESSAGE
-from users.models import OTP, User
+from users.models import OTP, Address, User
 
 PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
 
@@ -62,6 +65,7 @@ class SignupSerializer(BaseModelSerializer):
             phone_number=attrs['phone_number']
         ).first() or User(phone_number=attrs['phone_number'])
         user.username = attrs['username']
+        user.clean()
         user.validate_unique(exclude={'phone_number'})
         try:
             validate_password(attrs['password'], user=user)
@@ -156,3 +160,70 @@ class LoginVerifySerializer(OTPVerifySerializer):
 
 class DetailSerializer(serializers.Serializer):
     detail = serializers.CharField(read_only=True)
+
+
+class MeSerializer(BaseModelSerializer):
+    avatar = serializers.ImageField(
+        required=False, allow_null=True, validators=[validate_image]
+    )
+
+    class Meta:
+        model = User
+        fields = (
+            'phone_number',
+            'username',
+            'first_name',
+            'last_name',
+            'email',
+            'bio',
+            'avatar',
+            'date_joined',
+        )
+        read_only_fields = ('phone_number', 'date_joined')
+        extra_kwargs = {
+            'username': {'validators': [UnicodeUsernameValidator()]},
+        }
+
+    def validate(self, attrs):
+        if 'username' in attrs:
+            user = copy(self.instance)
+            user.username = attrs['username']
+            user.clean()
+            user.validate_unique(exclude={'phone_number'})
+        return attrs
+
+
+class PublicProfileSerializer(BaseModelSerializer):
+    avatar = serializers.ImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            'username',
+            'first_name',
+            'last_name',
+            'bio',
+            'avatar',
+            'date_joined',
+        )
+        read_only_fields = fields
+
+
+class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
+    phone_number = StrictPhoneNumberField()
+
+    class Meta:
+        model = Address
+        fields = (
+            'full_name',
+            'phone_number',
+            'line1',
+            'line2',
+            'city',
+            'state',
+            'postal_code',
+            'country',
+        )
+
+    def create(self, validated_data):
+        return Address.objects.create_for_user(**validated_data)

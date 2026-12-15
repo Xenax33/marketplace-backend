@@ -7,6 +7,9 @@ from rest_framework_simplejwt.views import (
 from users.views import (
     LoginAPIView,
     LoginVerifyAPIView,
+    MeAddressAPIView,
+    MeAPIView,
+    PublicProfileAPIView,
     SignupAPIView,
     SignupVerifyAPIView,
 )
@@ -30,4 +33,15 @@ urlpatterns = [
         name='token_refresh',
     ),
     path('auth/logout/', TokenBlacklistView.as_view(), name='logout'),
+    path('users/me/', MeAPIView.as_view(), name='me'),
+    path(
+        'users/me/address/',
+        MeAddressAPIView.as_view(),
+        name='me_address',
+    ),
+    path(
+        'users/<str:username>/',
+        PublicProfileAPIView.as_view(),
+        name='public_profile',
+    ),
 ]

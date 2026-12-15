@@ -6,16 +6,20 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
+from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
 
 from core.models import BaseModel
-from users.managers import OTPManager, UserManager
+from users.managers import AddressManager, OTPManager, UserManager
+
+RESERVED_USERNAMES = {'me'}
 
 
 class User(BaseModel, AbstractUser):
     phone_number = PhoneNumberField(unique=True)
     phone_verified_at = models.DateTimeField(null=True, blank=True)
     bio = models.TextField(blank=True)
+    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
 
     objects = UserManager()
 
@@ -24,6 +28,11 @@ class User(BaseModel, AbstractUser):
 
     def __str__(self):
         return self.username
+
+    def clean(self):
+        super().clean()
+        if self.username.lower() in RESERVED_USERNAMES:
+            raise ValidationError({'username': 'This username is reserved.'})
 
     def validate_unique(self, exclude=None):
         exclude = set(exclude or ())
@@ -93,3 +102,22 @@ class OTP(BaseModel):
 
     def matches(self, code):
         return constant_time_compare(self.code_hash, self.hash_code(code))
+
+
+class Address(BaseModel):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='addresses'
+    )
+    full_name = models.CharField(max_length=100)
+    phone_number = PhoneNumberField()
+    line1 = models.CharField(max_length=255)
+    line2 = models.CharField(max_length=255, blank=True)
+    city = models.CharField(max_length=100)
+    state = models.CharField(max_length=100, blank=True)
+    postal_code = models.CharField(max_length=20, blank=True)
+    country = CountryField()
+
+    objects = AddressManager()
+
+    def __str__(self):
+        return f'{self.full_name}, {self.line1}, {self.city}'

@@ -1,15 +1,25 @@
+from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.generics import CreateAPIView, GenericAPIView
+from rest_framework.generics import (
+    CreateAPIView,
+    GenericAPIView,
+    RetrieveAPIView,
+    RetrieveUpdateDestroyAPIView,
+)
+from rest_framework.mixins import CreateModelMixin
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenViewBase
 
-from users.models import OTP
+from users.models import OTP, User
 from users.serializers import (
+    AddressSerializer,
     DetailSerializer,
     LoginSerializer,
     LoginVerifySerializer,
+    MeSerializer,
+    PublicProfileSerializer,
     SignupSerializer,
     SignupVerifySerializer,
 )
@@ -42,3 +52,37 @@ class LoginAPIView(GenericAPIView):
 
 class LoginVerifyAPIView(TokenViewBase):
     serializer_class = LoginVerifySerializer
+
+
+class MeAPIView(RetrieveUpdateDestroyAPIView):
+    serializer_class = MeSerializer
+    http_method_names = ('get', 'patch', 'delete', 'head', 'options')
+
+    def get_object(self):
+        return self.request.user
+
+
+class PublicProfileAPIView(RetrieveAPIView):
+    queryset = User.objects.filter(
+        is_active=True, phone_verified_at__isnull=False
+    )
+    serializer_class = PublicProfileSerializer
+    permission_classes = (AllowAny,)
+    lookup_field = 'username'
+
+
+class MeAddressAPIView(CreateModelMixin, RetrieveUpdateDestroyAPIView):
+    serializer_class = AddressSerializer
+    http_method_names = ('get', 'post', 'patch', 'delete', 'head', 'options')
+
+    def get_object(self):
+        address = self.request.user.addresses.first()
+        if address is None:
+            raise Http404
+        return address
+
+    def post(self, request, *args, **kwargs):
+        return self.create(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
