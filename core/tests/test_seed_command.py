@@ -34,115 +34,160 @@ def seed_users():
     return User.objects.filter(phone_number__startswith=SEED_PHONE_PREFIX)
 
 
-def test_refuses_to_run_without_debug(settings):
-    settings.DEBUG = False
-
-    with pytest.raises(CommandError, match='DEBUG=True'):
-        call_command('seed', **SMALL_RUN)
-
-
-def test_creates_consistent_demo_data(debug):
-    call_command('seed', **SMALL_RUN)
-
-    assert seed_users().count() == 6
-    assert seed_users().filter(username='seed_demo').exists()
-    assert Product.objects.filter(seller__in=seed_users()).count() == 20
-    assert Order.objects.exists()
-    assert all(order.payments.exists() for order in Order.objects.all())
-    assert all(order.status_history.exists() for order in Order.objects.all())
-    assert Notification.objects.exists()
-    assert Conversation.objects.exists()
-    assert all(
-        review.order.status == Order.Status.DELIVERED
-        for review in Review.objects.select_related('order')
-    )
-    assert not Product.objects.filter(quantity__lt=0).exists()
-
-
-def test_running_again_replaces_previous_seed_data(debug):
-    call_command('seed', **SMALL_RUN)
-    first_ids = set(seed_users().values_list('pk', flat=True))
-
-    call_command('seed', **SMALL_RUN)
-
-    assert seed_users().count() == 6
-    assert first_ids.isdisjoint(seed_users().values_list('pk', flat=True))
-    assert not User.all_objects.filter(pk__in=first_ids).exists()
-
-
-def test_leaves_real_users_data_alone(debug, user):
-    own_product = ProductFactory(seller=user, quantity=3)
-
-    call_command('seed', **SMALL_RUN)
-    call_command('seed', **SMALL_RUN)
-
-    own_product.refresh_from_db()
-    assert own_product.quantity == 3
-    assert not CartItem.objects.filter(product=own_product).exists()
-    assert not Notification.objects.filter(recipient=user).exists()
-    assert User.objects.filter(pk=user.pk).exists()
-
-
-def test_uploads_an_image_pool_once_and_reuses_it(
-    debug, fake_cloudinary_upload
-):
-    call_command('seed', **{**SMALL_RUN, 'no_images': False})
-
-    public_ids = [upload['public_id'] for upload in fake_cloudinary_upload]
-    assert len(public_ids) == len(set(public_ids)) == 42
-    assert all(
-        upload['overwrite'] is False for upload in fake_cloudinary_upload
-    )
-    assert seed_users().exclude(avatar=None).count() == 6
-    assert ProductImage.objects.filter(
-        product__seller__in=seed_users()
-    ).exists()
-
-
 def share_records_with_a_seed_seller(user):
     seed_seller = seed_users().exclude(phone_number=DEMO_PHONE_NUMBER).first()
     OrderFactory(buyer=user, seller=seed_seller)
     ConversationFactory(buyer=user, product=ProductFactory(seller=seed_seller))
 
 
-def test_real_user_with_a_seed_like_username_survives(debug):
-    real_user = UserFactory(username='seed_maria')
+class TestSeedGuards:
+    def test_refuses_to_run_without_debug(self, settings):
+        settings.DEBUG = False
 
-    call_command('seed', **SMALL_RUN)
-    call_command('seed', **SMALL_RUN)
+        with pytest.raises(CommandError, match='DEBUG=True'):
+            call_command('seed', **SMALL_RUN)
 
-    assert User.objects.filter(pk=real_user.pk).exists()
+    def test_refuses_to_delete_records_shared_with_real_users(
+        self, debug, user
+    ):
+        call_command('seed', **SMALL_RUN)
+        seed_ids = set(seed_users().values_list('pk', flat=True))
+        share_records_with_a_seed_seller(user)
+
+        with pytest.raises(CommandError, match='Run with --force'):
+            call_command('seed', **SMALL_RUN)
+
+        assert Order.objects.filter(buyer=user).count() == 1
+        assert Conversation.objects.filter(buyer=user).count() == 1
+        assert set(seed_users().values_list('pk', flat=True)) == seed_ids
+
+    def test_force_deletes_records_shared_with_real_users(self, debug, user):
+        call_command('seed', **SMALL_RUN)
+        share_records_with_a_seed_seller(user)
+
+        call_command('seed', **{**SMALL_RUN, 'force': True})
+
+        assert not Order.objects.filter(buyer=user).exists()
+        assert not Conversation.objects.filter(buyer=user).exists()
+        assert User.objects.filter(pk=user.pk).exists()
+
+    def test_requires_at_least_two_users(self, debug):
+        with pytest.raises(CommandError, match='at least 2'):
+            call_command('seed', **{**SMALL_RUN, 'users': 1})
+
+        assert not seed_users().exists()
+
+    @pytest.mark.parametrize('option', ['products', 'orders', 'conversations'])
+    def test_rejects_negative_counts(self, debug, option):
+        with pytest.raises(CommandError, match='cannot be negative'):
+            call_command('seed', **{**SMALL_RUN, option: -1})
+
+        assert not seed_users().exists()
 
 
-def test_seed_usernames_avoid_real_ones(debug):
-    real_user = UserFactory(username='seed_demo')
-
-    call_command('seed', **SMALL_RUN)
-
-    demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
-    assert demo.username == 'seed_demo_1'
-    assert User.objects.filter(pk=real_user.pk).exists()
-
-
-def test_refuses_to_delete_records_shared_with_real_users(debug, user):
-    call_command('seed', **SMALL_RUN)
-    seed_ids = set(seed_users().values_list('pk', flat=True))
-    share_records_with_a_seed_seller(user)
-
-    with pytest.raises(CommandError, match='Run with --force'):
+class TestSeedData:
+    def test_creates_consistent_demo_data(self, debug):
         call_command('seed', **SMALL_RUN)
 
-    assert Order.objects.filter(buyer=user).count() == 1
-    assert Conversation.objects.filter(buyer=user).count() == 1
-    assert set(seed_users().values_list('pk', flat=True)) == seed_ids
+        assert seed_users().count() == 6
+        assert seed_users().filter(username='seed_demo').exists()
+        assert Product.objects.filter(seller__in=seed_users()).count() == 20
+        assert Order.objects.exists()
+        assert all(order.payments.exists() for order in Order.objects.all())
+        assert all(
+            order.status_history.exists() for order in Order.objects.all()
+        )
+        assert Notification.objects.exists()
+        assert Conversation.objects.exists()
+        assert all(
+            review.order.status == Order.Status.DELIVERED
+            for review in Review.objects.select_related('order')
+        )
+        assert not Product.objects.filter(quantity__lt=0).exists()
+
+    def test_uploads_an_image_pool_once_and_reuses_it(
+        self, debug, fake_cloudinary_upload
+    ):
+        call_command('seed', **{**SMALL_RUN, 'no_images': False})
+
+        public_ids = [upload['public_id'] for upload in fake_cloudinary_upload]
+        assert len(public_ids) == len(set(public_ids)) == 42
+        assert all(
+            upload['overwrite'] is False for upload in fake_cloudinary_upload
+        )
+        assert seed_users().exclude(avatar=None).count() == 6
+        assert ProductImage.objects.filter(
+            product__seller__in=seed_users()
+        ).exists()
+
+    def test_zero_counts_create_only_users(self, debug):
+        call_command(
+            'seed',
+            **{**SMALL_RUN, 'products': 0, 'orders': 0, 'conversations': 0},
+        )
+
+        assert seed_users().count() == SMALL_RUN['users']
+        assert not Product.objects.exists()
+        assert not Order.objects.exists()
+        assert not Conversation.objects.exists()
+
+    def test_same_random_seed_gives_same_data(self, debug):
+        call_command('seed', **SMALL_RUN)
+        first = sorted(seed_users().values_list('username', flat=True))
+
+        call_command('seed', **SMALL_RUN)
+        second = sorted(seed_users().values_list('username', flat=True))
+
+        assert first == second
+
+    def test_seed_users_are_verified_and_in_the_reserved_range(self, debug):
+        call_command('seed', **SMALL_RUN)
+
+        demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
+        assert demo.phone_verified_at is not None
+        assert all(
+            str(user.phone_number).startswith(SEED_PHONE_PREFIX)
+            and user.phone_verified_at is not None
+            for user in seed_users()
+        )
 
 
-def test_force_deletes_records_shared_with_real_users(debug, user):
-    call_command('seed', **SMALL_RUN)
-    share_records_with_a_seed_seller(user)
+class TestReseeding:
+    def test_running_again_replaces_previous_seed_data(self, debug):
+        call_command('seed', **SMALL_RUN)
+        first_ids = set(seed_users().values_list('pk', flat=True))
 
-    call_command('seed', **{**SMALL_RUN, 'force': True})
+        call_command('seed', **SMALL_RUN)
 
-    assert not Order.objects.filter(buyer=user).exists()
-    assert not Conversation.objects.filter(buyer=user).exists()
-    assert User.objects.filter(pk=user.pk).exists()
+        assert seed_users().count() == 6
+        assert first_ids.isdisjoint(seed_users().values_list('pk', flat=True))
+        assert not User.all_objects.filter(pk__in=first_ids).exists()
+
+    def test_leaves_real_users_data_alone(self, debug, user):
+        own_product = ProductFactory(seller=user, quantity=3)
+
+        call_command('seed', **SMALL_RUN)
+        call_command('seed', **SMALL_RUN)
+
+        own_product.refresh_from_db()
+        assert own_product.quantity == 3
+        assert not CartItem.objects.filter(product=own_product).exists()
+        assert not Notification.objects.filter(recipient=user).exists()
+        assert User.objects.filter(pk=user.pk).exists()
+
+    def test_real_user_with_a_seed_like_username_survives(self, debug):
+        real_user = UserFactory(username='seed_maria')
+
+        call_command('seed', **SMALL_RUN)
+        call_command('seed', **SMALL_RUN)
+
+        assert User.objects.filter(pk=real_user.pk).exists()
+
+    def test_seed_usernames_avoid_real_ones(self, debug):
+        real_user = UserFactory(username='seed_demo')
+
+        call_command('seed', **SMALL_RUN)
+
+        demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
+        assert demo.username == 'seed_demo_1'
+        assert User.objects.filter(pk=real_user.pk).exists()
