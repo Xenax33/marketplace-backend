@@ -1,30 +1,30 @@
 import random
 from datetime import timedelta
 from decimal import Decimal
+from urllib.request import urlopen
 
-import cloudinary.uploader
-from cart.services import get_cart
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from faker import Faker
-from rest_framework.exceptions import APIException
-from reviews.services import create_review
 
+from cart.cart import Cart
 from cart.models import CartItem
-from chat import services as chat_services
 from chat.models import Conversation, Message
+from core.exceptions import ConflictError
 from notifications.models import Notification
-from orders import services as order_services
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments import gateway
 from payments.models import Payment
 from products.models import Category, Product, ProductImage
 from reviews.models import Review
 from users.constants import RESERVED_PHONE_PREFIX
-from users.models import Address, PhoneOTP, User
+from users.models import OTP, Address, User
 
 SEED_PREFIX = 'seed_'
 SEED_PHONE_PREFIX = RESERVED_PHONE_PREFIX
@@ -171,7 +171,7 @@ class Command(BaseCommand):
         parser.add_argument(
             '--no-images',
             action='store_true',
-            help='Skip Cloudinary uploads; products and avatars get no image.',
+            help='Skip image downloads; products and avatars get no image.',
         )
         parser.add_argument(
             '--force',
@@ -209,11 +209,13 @@ class Command(BaseCommand):
 
         images, avatars = [], []
         if not options['no_images']:
-            self.stdout.write('Uploading image pool to Cloudinary...')
-            images = self.upload_pool(
-                'product', PRODUCT_IMAGE_COUNT, self.product_url
+            self.stdout.write('Downloading image pool to local media...')
+            images = self.store_pool(
+                'products', 'jpg', PRODUCT_IMAGE_COUNT, self.product_url
             )
-            avatars = self.upload_pool('avatar', AVATAR_COUNT, self.avatar_url)
+            avatars = self.store_pool(
+                'avatars', 'png', AVATAR_COUNT, self.avatar_url
+            )
 
         with transaction.atomic():
             removed = self.remove_seed_data(seed_user_ids)
@@ -245,16 +247,17 @@ class Command(BaseCommand):
             f'?seed=seed-avatar-{index}&size=256'
         )
 
-    def upload_pool(self, name, count, url_for):
-        return [
-            cloudinary.uploader.upload_resource(
-                url_for(index),
-                folder='seed',
-                public_id=f'{name}-{index}',
-                overwrite=False,
-            )
-            for index in range(count)
-        ]
+    def store_pool(self, folder, extension, count, url_for):
+        names = []
+        for index in range(count):
+            name = f'{folder}/seed-{index}.{extension}'
+            if not default_storage.exists(name):
+                with urlopen(url_for(index), timeout=30) as response:
+                    name = default_storage.save(
+                        name, ContentFile(response.read())
+                    )
+            names.append(name)
+        return names
 
     def count_shared_with_real_users(self, user_ids):
         buyer_is_seed = Q(buyer_id__in=user_ids)
@@ -304,7 +307,7 @@ class Command(BaseCommand):
         seed_phones = User.all_objects.filter(pk__in=user_ids).values(
             'phone_number'
         )
-        PhoneOTP.all_objects.filter(phone_number__in=seed_phones).hard_delete()
+        OTP.all_objects.filter(phone_number__in=seed_phones).hard_delete()
         User.all_objects.filter(pk__in=user_ids).hard_delete()
         return len(user_ids)
 
@@ -328,7 +331,7 @@ class Command(BaseCommand):
                 phone_verified_at=timezone.now(),
                 avatar=random.choice(avatars) if avatars else None,
             )
-            self.create_addresses(user)
+            self.create_address(user)
             users.append(user)
         return users
 
@@ -339,18 +342,16 @@ class Command(BaseCommand):
             suffix += 1
         return candidate
 
-    def create_addresses(self, user):
-        for position in range(random.randint(1, 2)):
-            Address.objects.create(
-                user=user,
-                full_name=user.get_full_name(),
-                phone_number=user.phone_number,
-                line1=self.faker.street_address(),
-                city=random.choice(CITIES),
-                postal_code=self.faker.postcode(),
-                country='PK',
-                is_default=position == 0,
-            )
+    def create_address(self, user):
+        Address.objects.create_for_user(
+            user,
+            full_name=user.get_full_name(),
+            phone_number=user.phone_number,
+            line1=self.faker.street_address(),
+            city=random.choice(CITIES),
+            postal_code=self.faker.postcode(),
+            country='PK',
+        )
 
     def create_products(self, count, users, images):
         categories = {
@@ -409,17 +410,16 @@ class Command(BaseCommand):
                 continue
             CartItem.objects.filter(user_id=buyer.pk).delete()
             for product in random.sample(choices, k=min(len(choices), 2)):
-                CartItem.objects.create(user=buyer, product=product)
+                CartItem.objects.add(buyer, product, 1)
             method = random.choice(Payment.Method.values)
             try:
-                placed = order_services.checkout(
+                placed = Order.objects.checkout(
                     buyer=buyer,
-                    address=buyer.addresses.first(),
                     payment_method=method,
-                    expected_total=get_cart(buyer).total,
+                    expected_total=Cart.for_user(buyer).total,
                     card={'number': gateway.TEST_CARD_NUMBER},
                 )
-            except APIException:
+            except ValidationError, ConflictError:
                 continue
             for order in placed:
                 self.advance(order)
@@ -429,21 +429,16 @@ class Command(BaseCommand):
     def advance(self, order):
         target = random.choice(FINAL_STATUSES)
         if target == Order.Status.CANCELLED:
-            order_services.change_status(
-                order.pk,
-                Order.Status.CANCELLED,
-                order.buyer,
-                Order.BUYER_TRANSITIONS,
+            order.change_status(
+                Order.Status.CANCELLED, order.buyer, Order.BUYER_TRANSITIONS
             )
             return
         if target == Order.Status.PENDING:
             return
         for status in STATUS_PATH[: STATUS_PATH.index(target) + 1]:
-            order_services.change_status(
-                order.pk, status, order.seller, Order.SELLER_TRANSITIONS
-            )
+            order.change_status(status, order.seller, Order.SELLER_TRANSITIONS)
         if target == Order.Status.DELIVERED and random.random() < 0.75:
-            create_review(
+            Review.objects.create_for_order(
                 order,
                 rating=random.choice((3, 4, 4, 5, 5, 5)),
                 comment=random.choice(REVIEW_COMMENTS),
@@ -454,7 +449,7 @@ class Command(BaseCommand):
             CartItem.objects.filter(user_id=buyer.pk).delete()
             choices = self.available_products(buyer)
             for product in random.sample(choices, k=min(len(choices), 3)):
-                CartItem.objects.create(user=buyer, product=product)
+                CartItem.objects.add(buyer, product, 1)
 
     def create_conversations(self, count, users):
         conversations = []
@@ -464,7 +459,7 @@ class Command(BaseCommand):
             if not choices:
                 continue
             product = random.choice(choices)
-            conversation = chat_services.start_conversation(
+            conversation = Conversation.objects.start(
                 buyer, product, random.choice(CHAT_OPENERS)
             )
             for turn in range(random.randint(0, 4)):
@@ -474,10 +469,8 @@ class Command(BaseCommand):
                     if sender == product.seller
                     else self.faker.sentence(nb_words=8)
                 )
-                chat_services.send_message(conversation, sender, body)
+                conversation.send_message(sender, body)
             if random.random() < 0.5:
-                chat_services.mark_conversation_read(
-                    conversation, product.seller
-                )
+                conversation.mark_read_for(product.seller)
             conversations.append(conversation)
         return conversations

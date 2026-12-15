@@ -1,10 +1,17 @@
 import pytest
+from django.core.files.storage import default_storage
 from django.core.management import CommandError, call_command
 
 from cart.models import CartItem
 from chat.models import Conversation
 from chat.tests.factories import ConversationFactory
-from core.management.commands.seed import DEMO_PHONE_NUMBER, SEED_PHONE_PREFIX
+from core.management.commands import seed
+from core.management.commands.seed import (
+    AVATAR_COUNT,
+    DEMO_PHONE_NUMBER,
+    PRODUCT_IMAGE_COUNT,
+    SEED_PHONE_PREFIX,
+)
 from notifications.models import Notification
 from orders.models import Order
 from orders.tests.factories import OrderFactory
@@ -28,6 +35,41 @@ SMALL_RUN = {
 @pytest.fixture
 def debug(settings):
     settings.DEBUG = True
+
+
+class FakeDownload:
+    def __init__(self, url):
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+    def read(self):
+        return f'image from {self.url}'.encode()
+
+
+@pytest.fixture
+def downloads(monkeypatch):
+    pool = [
+        *(
+            f'products/seed-{index}.jpg'
+            for index in range(PRODUCT_IMAGE_COUNT)
+        ),
+        *(f'avatars/seed-{index}.png' for index in range(AVATAR_COUNT)),
+    ]
+    for name in pool:
+        default_storage.delete(name)
+    requested = []
+
+    def fake_urlopen(url, timeout):
+        requested.append(url)
+        return FakeDownload(url)
+
+    monkeypatch.setattr(seed, 'urlopen', fake_urlopen)
+    return requested
 
 
 def seed_users():
@@ -105,20 +147,41 @@ class TestSeedData:
         )
         assert not Product.objects.filter(quantity__lt=0).exists()
 
-    def test_uploads_an_image_pool_once_and_reuses_it(
-        self, debug, fake_cloudinary_upload
-    ):
+    def test_downloads_an_image_pool_into_local_media(self, debug, downloads):
         call_command('seed', **{**SMALL_RUN, 'no_images': False})
 
-        public_ids = [upload['public_id'] for upload in fake_cloudinary_upload]
-        assert len(public_ids) == len(set(public_ids)) == 42
+        assert len(downloads) == len(set(downloads)) == 42
         assert all(
-            upload['overwrite'] is False for upload in fake_cloudinary_upload
+            default_storage.exists(f'products/seed-{index}.jpg')
+            for index in range(PRODUCT_IMAGE_COUNT)
         )
-        assert seed_users().exclude(avatar=None).count() == 6
-        assert ProductImage.objects.filter(
-            product__seller__in=seed_users()
-        ).exists()
+        assert (
+            seed_users().exclude(avatar='').exclude(avatar=None).count() == 6
+        )
+        images = ProductImage.objects.filter(product__seller__in=seed_users())
+        assert images.exists()
+        assert all(
+            image.image.name.startswith('products/seed-') for image in images
+        )
+
+    def test_reseeding_reuses_the_downloaded_pool(self, debug, downloads):
+        call_command('seed', **{**SMALL_RUN, 'no_images': False})
+        downloads.clear()
+
+        call_command('seed', **{**SMALL_RUN, 'no_images': False})
+
+        assert downloads == []
+
+    def test_no_images_downloads_nothing(self, debug, downloads):
+        call_command('seed', **SMALL_RUN)
+
+        assert downloads == []
+        assert not ProductImage.objects.exists()
+
+    def test_each_seed_user_has_exactly_one_address(self, debug):
+        call_command('seed', **SMALL_RUN)
+
+        assert all(user.addresses.count() == 1 for user in seed_users())
 
     def test_zero_counts_create_only_users(self, debug):
         call_command(
