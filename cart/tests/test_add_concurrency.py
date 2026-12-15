@@ -34,23 +34,23 @@ def add_in_parallel(user, product, quantity, count=2):
     return sorted(outcomes)
 
 
-def test_parallel_adds_within_stock_merge_into_one_row():
-    user = UserFactory()
-    product = ProductFactory(quantity=5)
+class TestAddToCartConcurrency:
+    def test_parallel_adds_within_stock_merge_into_one_row(self):
+        user = UserFactory()
+        product = ProductFactory(quantity=5)
 
-    outcomes = add_in_parallel(user, product, quantity=1)
+        outcomes = add_in_parallel(user, product, quantity=1)
 
-    assert outcomes == ['added', 'added']
-    [item] = CartItem.objects.filter(user=user)
-    assert item.quantity == 2
+        assert outcomes == ['added', 'added']
+        [item] = CartItem.objects.filter(user=user)
+        assert item.quantity == 2
 
+    def test_parallel_adds_cannot_exceed_stock(self):
+        user = UserFactory()
+        product = ProductFactory(quantity=3)
 
-def test_parallel_adds_cannot_exceed_stock():
-    user = UserFactory()
-    product = ProductFactory(quantity=3)
+        outcomes = add_in_parallel(user, product, quantity=2)
 
-    outcomes = add_in_parallel(user, product, quantity=2)
-
-    assert outcomes == ['added', 'rejected']
-    [item] = CartItem.objects.filter(user=user)
-    assert item.quantity == 2
+        assert outcomes == ['added', 'rejected']
+        [item] = CartItem.objects.filter(user=user)
+        assert item.quantity == 2
