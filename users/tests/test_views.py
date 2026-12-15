@@ -301,6 +301,17 @@ class TestLogin:
         assert set(response.data) == {'phone_number'}
         assert otp_outbox == []
 
+    def test_resend_within_cooldown_is_throttled(
+        self, api_client, user, otp_outbox
+    ):
+        request_login(api_client, user.phone_number)
+
+        response = request_login(api_client, user.phone_number)
+
+        assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert response['Retry-After'] == '60'
+        assert len(otp_outbox) == 1
+
 
 class TestLoginVerify:
     def test_returns_tokens(self, api_client, user, otp_outbox):

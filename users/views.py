@@ -3,14 +3,15 @@ from rest_framework import status
 from rest_framework.generics import CreateAPIView, GenericAPIView
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework_simplejwt.views import TokenViewBase
 
-from users import services
+from users.models import OTP
 from users.serializers import (
     DetailSerializer,
     LoginSerializer,
-    OTPVerifySerializer,
+    LoginVerifySerializer,
     SignupSerializer,
-    TokenPairSerializer,
+    SignupVerifySerializer,
 )
 
 
@@ -19,16 +20,8 @@ class SignupAPIView(CreateAPIView):
     permission_classes = (AllowAny,)
 
 
-class SignupVerifyAPIView(GenericAPIView):
-    serializer_class = OTPVerifySerializer
-    permission_classes = (AllowAny,)
-
-    @extend_schema(responses=TokenPairSerializer)
-    def post(self, request):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        tokens = services.verify_signup(**serializer.validated_data)
-        return Response(tokens, status=status.HTTP_200_OK)
+class SignupVerifyAPIView(TokenViewBase):
+    serializer_class = SignupVerifySerializer
 
 
 class LoginAPIView(GenericAPIView):
@@ -39,19 +32,13 @@ class LoginAPIView(GenericAPIView):
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        services.request_login_otp(**serializer.validated_data)
+        OTP.objects.issue(
+            serializer.validated_data['phone_number'], OTP.Purpose.LOGIN
+        )
         return Response(
             {'detail': 'Verification code sent.'}, status=status.HTTP_200_OK
         )
 
 
-class LoginVerifyAPIView(GenericAPIView):
-    serializer_class = OTPVerifySerializer
-    permission_classes = (AllowAny,)
-
-    @extend_schema(responses=TokenPairSerializer)
-    def post(self, request):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        tokens = services.verify_login(**serializer.validated_data)
-        return Response(tokens, status=status.HTTP_200_OK)
+class LoginVerifyAPIView(TokenViewBase):
+    serializer_class = LoginVerifySerializer

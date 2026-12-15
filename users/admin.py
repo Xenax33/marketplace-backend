@@ -3,7 +3,7 @@ from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.utils import timezone
 
 from core.admin import SoftDeleteAdminMixin
-from users.models import PhoneOTP, User
+from users.models import OTP, User
 
 
 @admin.register(User)
@@ -97,8 +97,8 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
         super().save_model(request, obj, form, change)
 
 
-@admin.register(PhoneOTP)
-class PhoneOTPAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
+@admin.register(OTP)
+class OTPAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
         'phone_number',
         'purpose',

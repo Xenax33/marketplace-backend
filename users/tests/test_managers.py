@@ -1,6 +1,7 @@
 import pytest
 
 from users.models import User
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -66,3 +67,43 @@ class TestGetByNaturalKey:
 
         with pytest.raises(User.DoesNotExist):
             User.objects.get_by_natural_key(str(user.phone_number))
+
+
+class TestRegister:
+    def test_creates_unverified_user_with_hashed_password(self):
+        user = User.objects.register(
+            phone_number='+14155550111', username='newbie', password='pass-1'
+        )
+
+        assert user.pk is not None
+        assert user.phone_verified_at is None
+        assert user.check_password('pass-1')
+        assert not user.is_staff
+
+    def test_overwrites_existing_unverified_account(self):
+        existing = UserFactory(phone_verified_at=None, username='old')
+
+        user = User.objects.register(
+            phone_number=existing.phone_number,
+            username='renamed',
+            password='pass-2',
+        )
+
+        assert user.pk == existing.pk
+        user.refresh_from_db()
+        assert user.username == 'renamed'
+        assert user.check_password('pass-2')
+        assert User.all_objects.count() == 1
+
+    def test_restores_a_soft_deleted_unverified_account(self):
+        existing = UserFactory(phone_verified_at=None)
+        existing.soft_delete()
+
+        user = User.objects.register(
+            phone_number=existing.phone_number,
+            username='back',
+            password='pass-3',
+        )
+
+        user.refresh_from_db()
+        assert not user.is_deleted
