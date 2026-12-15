@@ -5,12 +5,14 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
+from django.db import transaction
 from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.serializers import BaseModelSerializer
-from users import services
-from users.models import User
+from users.managers import INVALID_OTP_MESSAGE
+from users.models import OTP, User
 
 PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
 
@@ -56,21 +58,13 @@ class SignupSerializer(BaseModelSerializer):
         return value
 
     def validate(self, attrs):
-        username_taken = (
-            User.all_objects.filter(username__iexact=attrs['username'])
-            .exclude(phone_number=attrs['phone_number'])
-            .exists()
-        )
-        if username_taken:
-            raise serializers.ValidationError(
-                {'username': ['This username is already taken.']}
-            )
-
-        candidate = User(
-            phone_number=attrs['phone_number'], username=attrs['username']
-        )
+        user = User.all_objects.filter(
+            phone_number=attrs['phone_number']
+        ).first() or User(phone_number=attrs['phone_number'])
+        user.username = attrs['username']
+        user.validate_unique(exclude={'phone_number'})
         try:
-            validate_password(attrs['password'], user=candidate)
+            validate_password(attrs['password'], user=user)
         except DjangoValidationError as error:
             raise serializers.ValidationError(
                 {'password': list(error.messages)}
@@ -78,7 +72,12 @@ class SignupSerializer(BaseModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return services.register_user(**validated_data)
+        with transaction.atomic():
+            user = User.objects.register(**validated_data)
+            OTP.objects.issue(
+                validated_data['phone_number'], OTP.Purpose.SIGNUP
+            )
+        return user
 
 
 class PhoneNumberSerializer(serializers.Serializer):
@@ -99,18 +98,61 @@ class LoginSerializer(PhoneNumberSerializer):
         return value
 
 
-class OTPVerifySerializer(PhoneNumberSerializer):
+class OTPVerifySerializer(serializers.Serializer):
+    purpose = None
+    phone_number = StrictPhoneNumberField(write_only=True)
     otp = serializers.CharField(
+        write_only=True,
         min_length=settings.OTP_LENGTH,
         max_length=settings.OTP_LENGTH,
         validators=[RegexValidator(r'^\d+$', 'Enter digits only.')],
     )
+    refresh = serializers.CharField(read_only=True)
+    access = serializers.CharField(read_only=True)
+
+    def validate(self, attrs):
+        OTP.objects.verify(attrs['phone_number'], self.purpose, attrs['otp'])
+        user = self.get_user(attrs['phone_number'])
+        if user is None:
+            raise serializers.ValidationError({'otp': [INVALID_OTP_MESSAGE]})
+        self.log_in(user)
+        refresh = RefreshToken.for_user(user)
+        return {'refresh': str(refresh), 'access': str(refresh.access_token)}
+
+    def get_user(self, phone_number):
+        raise NotImplementedError
+
+    def log_in(self, user):
+        raise NotImplementedError
+
+
+class SignupVerifySerializer(OTPVerifySerializer):
+    purpose = OTP.Purpose.SIGNUP
+
+    def get_user(self, phone_number):
+        return User.all_objects.filter(
+            phone_number=phone_number,
+            phone_verified_at__isnull=True,
+            is_active=True,
+        ).first()
+
+    def log_in(self, user):
+        user.mark_phone_verified()
+
+
+class LoginVerifySerializer(OTPVerifySerializer):
+    purpose = OTP.Purpose.LOGIN
+
+    def get_user(self, phone_number):
+        return User.all_objects.filter(
+            phone_number=phone_number,
+            phone_verified_at__isnull=False,
+            is_active=True,
+        ).first()
+
+    def log_in(self, user):
+        user.record_login()
 
 
 class DetailSerializer(serializers.Serializer):
     detail = serializers.CharField(read_only=True)
-
-
-class TokenPairSerializer(serializers.Serializer):
-    refresh = serializers.CharField(read_only=True)
-    access = serializers.CharField(read_only=True)

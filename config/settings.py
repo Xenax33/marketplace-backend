@@ -136,6 +136,7 @@ REST_FRAMEWORK = {
     ),
     'PAGE_SIZE': 20,
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'EXCEPTION_HANDLER': 'core.exceptions.api_exception_handler',
 }
 
 SPECTACULAR_SETTINGS = {
@@ -152,7 +153,10 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': True,
 }
 
-OTP_SENDER = 'users.otp_senders.ConsoleOTPSender'
+OTP_SENDER = env('OTP_SENDER', default='users.otp_senders.ConsoleOTPSender')
+TWILIO_ACCOUNT_SID = env('TWILIO_ACCOUNT_SID', default='')
+TWILIO_AUTH_TOKEN = env('TWILIO_AUTH_TOKEN', default='')
+TWILIO_FROM_NUMBER = env('TWILIO_FROM_NUMBER', default='')
 OTP_LENGTH = 6
 OTP_EXPIRY = timedelta(minutes=5)
 OTP_MAX_ATTEMPTS = 5
