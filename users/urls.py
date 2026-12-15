@@ -12,22 +12,22 @@ from users.views import (
 )
 
 urlpatterns = [
-    path('signup/', SignupAPIView.as_view(), name='signup'),
+    path('auth/signup/', SignupAPIView.as_view(), name='signup'),
     path(
-        'signup/verify/',
+        'auth/signup/verify/',
         SignupVerifyAPIView.as_view(),
         name='signup_verify',
     ),
-    path('login/', LoginAPIView.as_view(), name='login'),
+    path('auth/login/', LoginAPIView.as_view(), name='login'),
     path(
-        'login/verify/',
+        'auth/login/verify/',
         LoginVerifyAPIView.as_view(),
         name='login_verify',
     ),
     path(
-        'token/refresh/',
+        'auth/token/refresh/',
         TokenRefreshView.as_view(),
         name='token_refresh',
     ),
-    path('logout/', TokenBlacklistView.as_view(), name='logout'),
+    path('auth/logout/', TokenBlacklistView.as_view(), name='logout'),
 ]
