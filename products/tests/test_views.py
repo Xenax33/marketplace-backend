@@ -166,6 +166,26 @@ class TestProductDetail:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
+    def test_deleted_product_returns_404(self, api_client):
+        product = ProductFactory()
+        product.soft_delete()
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_product_of_disabled_seller_returns_404(self, api_client):
+        product = ProductFactory(seller=UserFactory(is_active=False))
+
+        response = api_client.get(product_url(product))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_unknown_product_returns_404(self, api_client):
+        response = api_client.get(reverse('product_detail', args=[999999]))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
     def test_uses_two_queries(self, api_client, django_assert_num_queries):
         product = ProductFactory()
         ProductImageFactory.create_batch(3, product=product)
@@ -216,7 +236,16 @@ class TestMyProductCreate:
         ('field', 'value', 'message'),
         [
             ('price', '0', 'greater than 0'),
+            ('price', '-5.00', 'greater than 0'),
+            ('price', 'abc', 'valid number'),
+            ('price', '1.234', 'decimal places'),
+            ('price', '100000000.00', 'digits in total'),
             ('quantity', 0, 'at least 1'),
+            ('quantity', -1, 'greater than or equal to 0'),
+            ('quantity', 'abc', 'valid integer'),
+            ('title', 'a' * 121, 'no more than 120'),
+            ('title', '', 'may not be blank'),
+            ('condition', 'broken', 'not a valid choice'),
             ('category', 'no-such-category', 'does not exist'),
             ('status', 'sold_out', 'not a valid choice'),
         ],
@@ -238,6 +267,41 @@ class TestMyProductCreate:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
+    def test_requires_mandatory_fields(self, auth_client):
+        response = auth_client.post(MY_PRODUCTS_URL, {})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {
+            'title',
+            'description',
+            'price',
+            'condition',
+            'city',
+            'category',
+        }
+
+    def test_requires_authentication(self, api_client):
+        response = api_client.post(MY_PRODUCTS_URL, CREATE_PAYLOAD)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert not Product.objects.exists()
+
+    def test_accepts_boundary_values(self, auth_client):
+        response = auth_client.post(
+            MY_PRODUCTS_URL,
+            {**CREATE_PAYLOAD, 'title': 'a' * 120, 'price': '0.01'},
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_can_create_hidden_product(self, auth_client):
+        response = auth_client.post(
+            MY_PRODUCTS_URL, {**CREATE_PAYLOAD, 'status': HIDDEN}
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['status'] == HIDDEN
+
 
 class TestMyProductUpdate:
     def test_hides_and_unhides_product(self, auth_client, user):
@@ -257,6 +321,38 @@ class TestMyProductUpdate:
         response = auth_client.patch(my_product_url(product), {'quantity': 0})
 
         assert response.data['status'] == SOLD_OUT
+
+    def test_rejects_setting_sold_out_directly(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.patch(
+            my_product_url(product), {'status': SOLD_OUT}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        product.refresh_from_db()
+        assert product.status == Product.Status.ACTIVE
+
+    def test_restocking_sold_out_product_reactivates_it(
+        self, auth_client, user
+    ):
+        product = ProductFactory(seller=user, quantity=0)
+
+        response = auth_client.patch(my_product_url(product), {'quantity': 3})
+
+        assert response.data['status'] == Product.Status.ACTIVE
+
+    def test_patch_changes_only_sent_fields(self, auth_client, user):
+        product = ProductFactory(seller=user, title='Old title', city='Lahore')
+
+        response = auth_client.patch(
+            my_product_url(product), {'title': 'New title'}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        product.refresh_from_db()
+        assert product.title == 'New title'
+        assert product.city == 'Lahore'
 
     def test_other_users_product_returns_404(self, auth_client):
         product = ProductFactory()
@@ -383,3 +479,44 @@ class TestMyProductImages:
         assert response.status_code == status.HTTP_404_NOT_FOUND
         image.refresh_from_db()
         assert not image.is_deleted
+
+    def test_rejects_oversized_image(
+        self, auth_client, user, make_image, monkeypatch
+    ):
+        monkeypatch.setattr('core.validators.MAX_IMAGE_SIZE_MB', 0)
+        product = ProductFactory(seller=user)
+
+        response = auth_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not ProductImage.objects.filter(product=product).exists()
+
+    def test_rejects_missing_image(self, auth_client, user):
+        product = ProductFactory(seller=user)
+
+        response = auth_client.post(
+            images_url(product), {}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'image'}
+
+    def test_rejects_negative_position(self, auth_client, user):
+        image = ProductImageFactory(product=ProductFactory(seller=user))
+
+        response = auth_client.patch(image_url(image), {'position': -1})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        image.refresh_from_db()
+        assert image.position != -1
+
+    def test_upload_requires_authentication(self, api_client, make_image):
+        product = ProductFactory()
+
+        response = api_client.post(
+            images_url(product), {'image': make_image()}, format='multipart'
+        )
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
