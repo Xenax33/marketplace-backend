@@ -35,19 +35,19 @@ def send_in_parallel(count):
     return outcomes
 
 
-def test_parallel_requests_send_only_one_code(otp_outbox):
-    outcomes = send_in_parallel(PARALLEL_REQUESTS)
+class TestSendOTPConcurrency:
+    def test_parallel_requests_send_only_one_code(self, otp_outbox):
+        outcomes = send_in_parallel(PARALLEL_REQUESTS)
 
-    assert outcomes.count('sent') == 1
-    assert outcomes.count('throttled') == PARALLEL_REQUESTS - 1
-    assert PhoneOTP.objects.count() == 1
-    assert len(otp_outbox) == 1
+        assert outcomes.count('sent') == 1
+        assert outcomes.count('throttled') == PARALLEL_REQUESTS - 1
+        assert PhoneOTP.objects.count() == 1
+        assert len(otp_outbox) == 1
 
+    def test_other_phone_numbers_are_not_blocked(self, otp_outbox):
+        services.send_otp(PHONE_NUMBER, PhoneOTP.Purpose.LOGIN)
 
-def test_other_phone_numbers_are_not_blocked(otp_outbox):
-    services.send_otp(PHONE_NUMBER, PhoneOTP.Purpose.LOGIN)
+        services.send_otp('+14155550190', PhoneOTP.Purpose.LOGIN)
+        services.send_otp(PHONE_NUMBER, PhoneOTP.Purpose.SIGNUP)
 
-    services.send_otp('+14155550190', PhoneOTP.Purpose.LOGIN)
-    services.send_otp(PHONE_NUMBER, PhoneOTP.Purpose.SIGNUP)
-
-    assert PhoneOTP.objects.count() == 3
+        assert PhoneOTP.objects.count() == 3
