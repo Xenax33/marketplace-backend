@@ -1,5 +1,6 @@
 import pytest
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 
 from products.models import Category, Product, ProductImage
@@ -135,3 +136,16 @@ class TestStr:
         assert str(image.product) == image.product.title
         assert str(image.product.category) == image.product.category.name
         assert str(image) == f'Image 2 of product {image.product_id}'
+
+
+class TestProductImageFile:
+    def test_is_stored_under_products(self):
+        image = ProductImageFactory()
+
+        assert image.image.name.startswith('products/')
+        assert default_storage.exists(image.image.name)
+
+    def test_url_points_to_media(self):
+        image = ProductImageFactory()
+
+        assert image.image.url == f'/media/{image.image.name}'
