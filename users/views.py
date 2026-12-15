@@ -1,12 +1,13 @@
+from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.generics import (
     CreateAPIView,
     GenericAPIView,
-    ListCreateAPIView,
     RetrieveAPIView,
     RetrieveUpdateDestroyAPIView,
 )
+from rest_framework.mixins import CreateModelMixin
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenViewBase
@@ -17,7 +18,7 @@ from users.serializers import (
     DetailSerializer,
     LoginSerializer,
     LoginVerifySerializer,
-    MyProfileSerializer,
+    MeSerializer,
     PublicProfileSerializer,
     SignupSerializer,
     SignupVerifySerializer,
@@ -53,8 +54,8 @@ class LoginVerifyAPIView(TokenViewBase):
     serializer_class = LoginVerifySerializer
 
 
-class MyProfileAPIView(RetrieveUpdateDestroyAPIView):
-    serializer_class = MyProfileSerializer
+class MeAPIView(RetrieveUpdateDestroyAPIView):
+    serializer_class = MeSerializer
     http_method_names = ('get', 'patch', 'delete', 'head', 'options')
 
     def get_object(self):
@@ -70,21 +71,18 @@ class PublicProfileAPIView(RetrieveAPIView):
     lookup_field = 'username'
 
 
-class AddressListCreateAPIView(ListCreateAPIView):
+class MeAddressAPIView(CreateModelMixin, RetrieveUpdateDestroyAPIView):
     serializer_class = AddressSerializer
+    http_method_names = ('get', 'post', 'patch', 'delete', 'head', 'options')
 
-    def get_queryset(self):
-        return self.request.user.addresses.order_by(
-            '-is_default', '-created_at'
-        )
+    def get_object(self):
+        address = self.request.user.addresses.first()
+        if address is None:
+            raise Http404
+        return address
+
+    def post(self, request, *args, **kwargs):
+        return self.create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
-
-
-class AddressRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
-    serializer_class = AddressSerializer
-    http_method_names = ('get', 'patch', 'delete', 'head', 'options')
-
-    def get_queryset(self):
-        return self.request.user.addresses.all()

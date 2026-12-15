@@ -11,6 +11,7 @@ from core.exceptions import CooldownError
 from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 
 INVALID_OTP_MESSAGE = 'Invalid or expired code.'
+ADDRESS_EXISTS_MESSAGE = 'You already have an address.'
 
 
 class UserManager(SoftDeleteManager, BaseUserManager):
@@ -117,3 +118,13 @@ class OTPManager(SoftDeleteManager.from_queryset(OTPQuerySet)):
                 'SELECT pg_advisory_xact_lock(hashtext(%s))',
                 [f'otp:{phone_number}:{purpose}'],
             )
+
+
+class AddressManager(SoftDeleteManager):
+    def create_for_user(self, user, **fields):
+        user_model = self.model._meta.get_field('user').related_model
+        with transaction.atomic():
+            user_model.all_objects.select_for_update().get(pk=user.pk)
+            if self.filter(user_id=user.pk).exists():
+                raise ValidationError(ADDRESS_EXISTS_MESSAGE)
+            return self.create(user=user, **fields)

@@ -23,6 +23,23 @@ class TestUserStr:
         assert str(user) == user.username
 
 
+class TestUserClean:
+    @pytest.mark.parametrize('username', ['me', 'Me', 'ME'])
+    def test_rejects_reserved_usernames(self, username):
+        user = User(phone_number='+14155550178', username=username)
+
+        with pytest.raises(ValidationError, match='reserved') as error:
+            user.clean()
+
+        assert error.value.message_dict == {
+            'username': ['This username is reserved.']
+        }
+
+    @pytest.mark.parametrize('username', ['meow', 'mee', 'saad'])
+    def test_accepts_other_usernames(self, username):
+        User(phone_number='+14155550178', username=username).clean()
+
+
 class TestUserValidateUnique:
     def test_rejects_phone_number_of_deleted_user(self, deleted_user):
         candidate = User(
