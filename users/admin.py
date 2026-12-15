@@ -143,11 +143,10 @@ class AddressAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         'user',
         'city',
         'country',
-        'is_default',
         'created_at',
         'is_deleted',
     )
-    list_filter = ('is_default', ('country', CountryFilter))
+    list_filter = (('country', CountryFilter),)
     list_select_related = ('user',)
     search_fields = (
         'full_name',

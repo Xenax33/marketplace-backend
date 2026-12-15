@@ -132,6 +132,14 @@ class TestSignup(AuthAPITest):
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'already taken' in str(response.data['username'])
 
+    @pytest.mark.parametrize('username', ['me', 'ME'])
+    def test_rejects_reserved_username(self, username):
+        response = self.signup(username=username)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data == {'username': ['This username is reserved.']}
+        assert not User.all_objects.exists()
+
     def test_rejects_weak_password(self):
         response = self.signup(password='12345678')
 

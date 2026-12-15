@@ -1,9 +1,19 @@
 import pytest
+from django.core.exceptions import ValidationError
+from django.db import OperationalError
 
-from users.models import User
-from users.tests.factories import UserFactory
+from users.models import Address, User
+from users.tests.factories import AddressFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
+
+ADDRESS_FIELDS = {
+    'full_name': 'Saad Akbar',
+    'phone_number': '+923001234567',
+    'line1': '12 Mall Road',
+    'city': 'Lahore',
+    'country': 'PK',
+}
 
 
 class TestCreateUser:
@@ -114,3 +124,43 @@ class TestRegister:
 
         user.refresh_from_db()
         assert not user.is_deleted
+
+
+class TestAddressCreateForUser:
+    def test_creates_the_users_address(self, user):
+        address = Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+
+        assert address.user == user
+        assert Address.objects.get() == address
+
+    def test_rejects_a_second_address(self, user):
+        AddressFactory(user=user)
+
+        with pytest.raises(
+            ValidationError, match='You already have an address.'
+        ):
+            Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+
+        assert Address.objects.count() == 1
+
+    def test_soft_deleted_address_does_not_count(self, user):
+        AddressFactory(user=user).soft_delete()
+
+        Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+
+        assert Address.objects.filter(user=user).count() == 1
+
+    def test_failed_insert_rolls_back_and_releases_the_lock(
+        self, user, monkeypatch
+    ):
+        def failing_create(**fields):
+            raise OperationalError('connection lost')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Address.objects, 'create', failing_create)
+            with pytest.raises(OperationalError, match='connection lost'):
+                Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+
+        assert not Address.objects.exists()
+        Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+        assert Address.objects.count() == 1

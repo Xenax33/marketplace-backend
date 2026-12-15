@@ -7,7 +7,7 @@ from users.tests.factories import AddressFactory
 
 pytestmark = pytest.mark.django_db
 
-LIST_URL = reverse('address_list_create')
+ADDRESS_URL = reverse('me_address')
 PAYLOAD = {
     'full_name': 'Saad Akbar',
     'phone_number': '+923001234567',
@@ -15,76 +15,106 @@ PAYLOAD = {
     'city': 'Lahore',
     'country': 'PK',
 }
+ADDRESS_FIELDS = {
+    'full_name',
+    'phone_number',
+    'line1',
+    'line2',
+    'city',
+    'state',
+    'postal_code',
+    'country',
+}
 
 
-def detail_url(address):
-    return reverse('address_detail', args=[address.pk])
+class TestAddressRetrieve:
+    def test_returns_own_address(self, auth_client, user):
+        address = AddressFactory(user=user, city='Lahore')
+        AddressFactory(city='Karachi')
 
-
-class TestAddressList:
-    def test_lists_only_own_addresses_default_first(self, auth_client, user):
-        older_default = AddressFactory(user=user, is_default=True)
-        newer = AddressFactory(user=user)
-        AddressFactory()
-
-        response = auth_client.get(LIST_URL)
+        response = auth_client.get(ADDRESS_URL)
 
         assert response.status_code == status.HTTP_200_OK
-        ids = [address['id'] for address in response.data['results']]
-        assert ids == [older_default.pk, newer.pk]
+        assert set(response.data) == ADDRESS_FIELDS
+        assert response.data['city'] == address.city
 
-    def test_query_count_does_not_grow_with_addresses(
+    def test_returns_404_without_an_address(self, auth_client):
+        response = auth_client.get(ADDRESS_URL)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_returns_404_after_soft_delete(self, auth_client, user):
+        AddressFactory(user=user).soft_delete()
+
+        response = auth_client.get(ADDRESS_URL)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_uses_one_query(
         self, auth_client, user, django_assert_num_queries
     ):
-        AddressFactory.create_batch(5, user=user)
+        AddressFactory(user=user)
 
-        with django_assert_num_queries(2):
-            auth_client.get(LIST_URL)
+        with django_assert_num_queries(1):
+            auth_client.get(ADDRESS_URL)
 
     def test_requires_authentication(self, api_client):
-        response = api_client.get(LIST_URL)
+        response = api_client.get(ADDRESS_URL)
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 class TestAddressCreate:
-    def test_first_address_becomes_default(self, auth_client, user):
-        response = auth_client.post(LIST_URL, PAYLOAD)
+    def test_creates_address_for_current_user(self, auth_client, user):
+        response = auth_client.post(ADDRESS_URL, PAYLOAD)
 
         assert response.status_code == status.HTTP_201_CREATED
-        assert response.data['is_default'] is True
+        assert set(response.data) == ADDRESS_FIELDS
         assert response.data['country'] == 'PK'
         assert Address.objects.get().user == user
 
-    def test_second_address_is_not_default(self, auth_client, user):
-        AddressFactory(user=user, is_default=True)
+    def test_rejects_a_second_address(self, auth_client, user):
+        existing = AddressFactory(user=user)
 
-        response = auth_client.post(LIST_URL, PAYLOAD)
+        response = auth_client.post(ADDRESS_URL, PAYLOAD)
 
-        assert response.data['is_default'] is False
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data == {
+            'non_field_errors': ['You already have an address.']
+        }
+        assert list(Address.objects.all()) == [existing]
 
-    def test_new_default_unsets_previous_default(self, auth_client, user):
-        previous = AddressFactory(user=user, is_default=True)
+    def test_allows_a_new_address_after_deleting_the_old_one(
+        self, auth_client, user
+    ):
+        AddressFactory(user=user).soft_delete()
 
-        auth_client.post(LIST_URL, {**PAYLOAD, 'is_default': True})
+        response = auth_client.post(ADDRESS_URL, PAYLOAD)
 
-        previous.refresh_from_db()
-        assert previous.is_default is False
+        assert response.status_code == status.HTTP_201_CREATED
+        assert Address.objects.filter(user=user).count() == 1
+
+    def test_other_users_address_does_not_block(self, auth_client):
+        AddressFactory()
+
+        response = auth_client.post(ADDRESS_URL, PAYLOAD)
+
+        assert response.status_code == status.HTTP_201_CREATED
 
     def test_rejects_invalid_country(self, auth_client):
-        response = auth_client.post(LIST_URL, {**PAYLOAD, 'country': 'XX'})
+        response = auth_client.post(ADDRESS_URL, {**PAYLOAD, 'country': 'XX'})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'country' in response.data
 
     def test_requires_authentication(self, api_client):
-        response = api_client.post(LIST_URL, PAYLOAD)
+        response = api_client.post(ADDRESS_URL, PAYLOAD)
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         assert not Address.objects.exists()
 
     def test_requires_mandatory_fields(self, auth_client):
-        response = auth_client.post(LIST_URL, {})
+        response = auth_client.post(ADDRESS_URL, {})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {
@@ -96,7 +126,7 @@ class TestAddressCreate:
         }
 
     def test_optional_fields_default_to_blank(self, auth_client):
-        response = auth_client.post(LIST_URL, PAYLOAD)
+        response = auth_client.post(ADDRESS_URL, PAYLOAD)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['line2'] == ''
@@ -105,7 +135,7 @@ class TestAddressCreate:
 
     def test_rejects_too_long_full_name(self, auth_client):
         response = auth_client.post(
-            LIST_URL, {**PAYLOAD, 'full_name': 'a' * 101}
+            ADDRESS_URL, {**PAYLOAD, 'full_name': 'a' * 101}
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -120,7 +150,9 @@ class TestAddressCreate:
         ],
     )
     def test_normalizes_phone_number(self, auth_client, raw, stored):
-        response = auth_client.post(LIST_URL, {**PAYLOAD, 'phone_number': raw})
+        response = auth_client.post(
+            ADDRESS_URL, {**PAYLOAD, 'phone_number': raw}
+        )
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['phone_number'] == stored
@@ -138,70 +170,48 @@ class TestAddressCreate:
         ],
     )
     def test_rejects_malformed_phone_number(self, auth_client, raw):
-        response = auth_client.post(LIST_URL, {**PAYLOAD, 'phone_number': raw})
+        response = auth_client.post(
+            ADDRESS_URL, {**PAYLOAD, 'phone_number': raw}
+        )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'phone_number'}
         assert not Address.objects.exists()
 
 
-class TestAddressDetail:
-    def test_other_users_address_returns_404(self, auth_client):
-        other = AddressFactory()
-
-        responses = [
-            auth_client.get(detail_url(other)),
-            auth_client.patch(detail_url(other), {'city': 'Karachi'}),
-            auth_client.delete(detail_url(other)),
-        ]
-
-        assert all(
-            response.status_code == status.HTTP_404_NOT_FOUND
-            for response in responses
-        )
-        other.refresh_from_db()
-        assert other.city != 'Karachi'
-        assert not other.is_deleted
-
-    def test_marking_default_moves_default(self, auth_client, user):
-        previous = AddressFactory(user=user, is_default=True)
-        address = AddressFactory(user=user)
-
-        response = auth_client.patch(detail_url(address), {'is_default': True})
-
-        assert response.status_code == status.HTTP_200_OK
-        previous.refresh_from_db()
-        address.refresh_from_db()
-        assert previous.is_default is False
-        assert address.is_default is True
-
-    def test_delete_soft_deletes(self, auth_client, user):
-        address = AddressFactory(user=user)
-
-        response = auth_client.delete(detail_url(address))
-
-        assert response.status_code == status.HTTP_204_NO_CONTENT
-        assert Address.all_objects.get(pk=address.pk).is_deleted
-        assert not Address.objects.filter(pk=address.pk).exists()
-
+class TestAddressUpdate:
     def test_patch_changes_only_sent_fields(self, auth_client, user):
         address = AddressFactory(
             user=user, city='Lahore', line1='12 Mall Road'
         )
 
-        response = auth_client.patch(detail_url(address), {'city': 'Karachi'})
+        response = auth_client.patch(ADDRESS_URL, {'city': 'Karachi'})
 
         assert response.status_code == status.HTTP_200_OK
         address.refresh_from_db()
         assert address.city == 'Karachi'
         assert address.line1 == '12 Mall Road'
 
+    def test_patch_never_touches_other_users_address(self, auth_client, user):
+        AddressFactory(user=user, city='Lahore')
+        other = AddressFactory(city='Quetta')
+
+        auth_client.patch(ADDRESS_URL, {'city': 'Karachi'})
+
+        other.refresh_from_db()
+        assert other.city == 'Quetta'
+
+    def test_patch_without_an_address_returns_404(self, auth_client):
+        response = auth_client.patch(ADDRESS_URL, {'city': 'Karachi'})
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
     def test_patch_rejects_malformed_phone_number(self, auth_client, user):
         address = AddressFactory(user=user)
         original_phone = str(address.phone_number)
 
         response = auth_client.patch(
-            detail_url(address), {'phone_number': '+1 202 555 0123 ext. 5'}
+            ADDRESS_URL, {'phone_number': '+1 202 555 0123 ext. 5'}
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -209,16 +219,26 @@ class TestAddressDetail:
         assert str(address.phone_number) == original_phone
 
     def test_put_is_not_allowed(self, auth_client, user):
-        address = AddressFactory(user=user)
+        AddressFactory(user=user)
 
-        response = auth_client.put(detail_url(address), PAYLOAD)
+        response = auth_client.put(ADDRESS_URL, PAYLOAD)
 
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
-    def test_soft_deleted_address_returns_404(self, auth_client, user):
-        address = AddressFactory(user=user)
-        address.soft_delete()
 
-        response = auth_client.get(detail_url(address))
+class TestAddressDelete:
+    def test_soft_deletes_own_address(self, auth_client, user):
+        address = AddressFactory(user=user)
+        other = AddressFactory()
+
+        response = auth_client.delete(ADDRESS_URL)
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert Address.all_objects.get(pk=address.pk).is_deleted
+        other.refresh_from_db()
+        assert not other.is_deleted
+
+    def test_without_an_address_returns_404(self, auth_client):
+        response = auth_client.delete(ADDRESS_URL)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
