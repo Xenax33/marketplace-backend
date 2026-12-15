@@ -42,27 +42,29 @@ def save_address(user, data, instance=None):
     serializer.save(user=user)
 
 
-def test_parallel_first_addresses_get_one_default():
-    user = UserFactory()
+class TestAddressConcurrency:
+    def test_parallel_first_addresses_get_one_default(self):
+        user = UserFactory()
 
-    run_in_parallel(*[lambda: save_address(user, PAYLOAD)] * PARALLEL_REQUESTS)
+        run_in_parallel(
+            *[lambda: save_address(user, PAYLOAD)] * PARALLEL_REQUESTS
+        )
 
-    addresses = Address.objects.filter(user=user)
-    assert addresses.count() == PARALLEL_REQUESTS
-    assert addresses.filter(is_default=True).count() == 1
+        addresses = Address.objects.filter(user=user)
+        assert addresses.count() == PARALLEL_REQUESTS
+        assert addresses.filter(is_default=True).count() == 1
 
+    def test_parallel_make_default_requests_leave_one_default(self):
+        user = UserFactory()
+        addresses = AddressFactory.create_batch(PARALLEL_REQUESTS, user=user)
 
-def test_parallel_make_default_requests_leave_one_default():
-    user = UserFactory()
-    addresses = AddressFactory.create_batch(PARALLEL_REQUESTS, user=user)
+        run_in_parallel(
+            *[
+                lambda address=address: save_address(
+                    user, {'is_default': True}, instance=address
+                )
+                for address in addresses
+            ]
+        )
 
-    run_in_parallel(
-        *[
-            lambda address=address: save_address(
-                user, {'is_default': True}, instance=address
-            )
-            for address in addresses
-        ]
-    )
-
-    assert Address.objects.filter(user=user, is_default=True).count() == 1
+        assert Address.objects.filter(user=user, is_default=True).count() == 1
