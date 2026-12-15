@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+import time_machine
 from django.urls import reverse
 from rest_framework import status
 
@@ -170,6 +171,70 @@ class TestSuccessfulCheckout:
         assert CartItem.objects.filter(pk=unavailable.pk).exists()
         assert OrderItem.objects.get().product == bought.product
 
+    def test_history_row_belongs_to_order(self, auth_client, user, address):
+        add_to_cart(user)
+
+        checkout(auth_client, address, '10.00')
+
+        history = OrderStatusHistory.objects.get()
+        assert history.order == Order.objects.get()
+        assert str(history) == f'Order {history.order_id}: created -> pending'
+
+    def test_cash_on_delivery_ignores_card_details(
+        self, auth_client, user, address
+    ):
+        add_to_cart(user)
+
+        response = auth_client.post(
+            CHECKOUT_URL,
+            {
+                'address': address.pk,
+                'payment_method': 'cod',
+                'card': {**TEST_CARD, 'number': '4000 0000 0000 0002'},
+                'expected_total': '10.00',
+            },
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        payment = Payment.objects.get()
+        assert payment.method == Payment.Method.COD
+        assert payment.card_last4 == ''
+
+    @pytest.mark.parametrize(
+        'card',
+        [
+            {'number': '4242-4242-4242-4242'},
+            {'number': '4242424242424242'},
+            {'cvc': '1234'},
+        ],
+    )
+    def test_accepts_test_card_variations(
+        self, auth_client, user, address, card
+    ):
+        add_to_cart(user)
+
+        response = checkout(
+            auth_client, address, '10.00', card={**TEST_CARD, **card}
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_card_expiring_this_month_is_accepted(
+        self, auth_client, user, address
+    ):
+        add_to_cart(user)
+
+        with time_machine.travel('2030-06-15'):
+            response = checkout(
+                auth_client,
+                address,
+                '10.00',
+                card={**TEST_CARD, 'exp_month': 6, 'exp_year': 2030},
+            )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
 
 class TestRejectedCheckout:
     def test_declined_card_creates_nothing(self, auth_client, user, address):
@@ -276,9 +341,15 @@ class TestRejectedCheckout:
         [
             ('number', '4242', 'valid card number'),
             ('number', '4242-abcd-4242-4242', 'valid card number'),
+            ('number', '4242 4242 4242 4242 4242', 'valid card number'),
+            ('number', '', 'may not be blank'),
             ('exp_month', 13, 'less than or equal to 12'),
+            ('exp_month', 0, 'greater than or equal to 1'),
             ('exp_year', 2001, 'expired'),
+            ('exp_year', 'soon', 'valid integer'),
             ('cvc', '12', '3 or 4 digit'),
+            ('cvc', '12345', '3 or 4 digit'),
+            ('cvc', 'abc', '3 or 4 digit'),
         ],
     )
     def test_rejects_malformed_card(
@@ -302,12 +373,60 @@ class TestRejectedCheckout:
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_card_expired_last_month_is_rejected(
+        self, auth_client, user, address
+    ):
+        add_to_cart(user)
 
-def test_history_row_belongs_to_order(auth_client, user, address):
-    add_to_cart(user)
+        with time_machine.travel('2030-06-15'):
+            response = checkout(
+                auth_client,
+                address,
+                '10.00',
+                card={**TEST_CARD, 'exp_month': 5, 'exp_year': 2030},
+            )
 
-    checkout(auth_client, address, '10.00')
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'expired' in str(response.data['card'])
+        assert not Order.objects.exists()
 
-    history = OrderStatusHistory.objects.get()
-    assert history.order == Order.objects.get()
-    assert str(history) == f'Order {history.order_id}: created -> pending'
+    def test_deleted_address_is_rejected(self, auth_client, user, address):
+        add_to_cart(user)
+        address.soft_delete()
+
+        response = checkout(auth_client, address, '10.00')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'address' in response.data
+        assert not Order.objects.exists()
+
+    def test_requires_mandatory_fields(self, auth_client):
+        response = auth_client.post(CHECKOUT_URL, {}, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {
+            'address',
+            'payment_method',
+            'expected_total',
+        }
+
+    @pytest.mark.parametrize(
+        ('field', 'value'),
+        [('payment_method', 'bitcoin'), ('expected_total', 'abc')],
+    )
+    def test_rejects_invalid_values(
+        self, auth_client, user, address, field, value
+    ):
+        add_to_cart(user)
+        payload = {
+            'address': address.pk,
+            'payment_method': 'cod',
+            'expected_total': '10.00',
+            field: value,
+        }
+
+        response = auth_client.post(CHECKOUT_URL, payload, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {field}
+        assert not Order.objects.exists()
