@@ -44,7 +44,7 @@ class ProductAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
 @admin.register(ProductImage)
 class ProductImageAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        '__str__',
+        'id',
         'product',
         'position',
         'created_at',
