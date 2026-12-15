@@ -3,24 +3,10 @@ from django.db import models
 from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
 
-from core.models import BaseModel, SoftDeleteManager, SoftDeleteQuerySet
+from core.managers import SoftDeleteManager
+from core.models import BaseModel
+from orders.managers import OrderQuerySet
 from products.models import Product
-
-
-class OrderQuerySet(SoftDeleteQuerySet):
-    def for_list(self):
-        return self.select_related('buyer', 'seller').prefetch_related('items')
-
-    def for_detail(self):
-        return self.for_list().prefetch_related(
-            'payments',
-            models.Prefetch(
-                'status_history',
-                queryset=OrderStatusHistory.objects.select_related(
-                    'changed_by'
-                ).order_by('created_at'),
-            ),
-        )
 
 
 class Order(BaseModel):
