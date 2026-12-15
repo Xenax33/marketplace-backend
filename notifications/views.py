@@ -1,4 +1,3 @@
-from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -37,8 +36,7 @@ class NotificationUnreadCountAPIView(OwnNotificationsMixin, RetrieveAPIView):
     serializer_class = UnreadCountSerializer
 
     def get_object(self):
-        unread = self.get_queryset().filter(read_at__isnull=True)
-        return {'unread_count': unread.count()}
+        return {'unread_count': self.get_queryset().unread().count()}
 
 
 class NotificationUpdateAPIView(OwnNotificationsMixin, UpdateAPIView):
@@ -51,12 +49,7 @@ class NotificationMarkAllReadAPIView(OwnNotificationsMixin, GenericAPIView):
 
     @extend_schema(request=None, responses=MarkAllReadSerializer)
     def post(self, request):
-        now = timezone.now()
-        marked_read = (
-            self.get_queryset()
-            .filter(read_at__isnull=True)
-            .update(read_at=now, updated_at=now)
-        )
+        marked_read = self.get_queryset().mark_read()
         return Response(
             {'marked_read': marked_read}, status=status.HTTP_200_OK
         )

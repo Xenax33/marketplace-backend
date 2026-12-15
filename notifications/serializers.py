@@ -1,4 +1,3 @@
-from django.utils import timezone
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
@@ -34,12 +33,7 @@ class NotificationSerializer(BaseModelSerializer):
         return attrs
 
     def update(self, instance, validated_data):
-        instance.read_at = (
-            instance.read_at or timezone.now()
-            if validated_data['is_read']
-            else None
-        )
-        instance.save(update_fields=['read_at', 'updated_at'])
+        instance.set_read(validated_data['is_read'])
         return instance
 
 

@@ -115,8 +115,7 @@ class TestStatusChangeNotifications:
         order = OrderFactory(status=Order.Status.DISPATCHED)
         PaymentFactory(order=order)
 
-        services.change_status(
-            order.pk,
+        order.change_status(
             Order.Status.DELIVERED,
             order.seller,
             Order.SELLER_TRANSITIONS,
@@ -131,8 +130,7 @@ class TestStatusChangeNotifications:
         order = OrderFactory()
         PaymentFactory(order=order)
 
-        services.change_status(
-            order.pk,
+        order.change_status(
             Order.Status.CANCELLED,
             order.seller,
             Order.SELLER_TRANSITIONS,

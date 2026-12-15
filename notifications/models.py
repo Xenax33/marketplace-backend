@@ -1,7 +1,9 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from core.models import BaseModel
+from notifications.managers import NotificationManager
 
 
 class Notification(BaseModel):
@@ -29,6 +31,8 @@ class Notification(BaseModel):
     )
     read_at = models.DateTimeField(null=True, blank=True)
 
+    objects = NotificationManager()
+
     def __str__(self):
         return (
             f'{self.get_notification_type_display()} for {self.recipient_id}'
@@ -37,3 +41,7 @@ class Notification(BaseModel):
     @property
     def is_read(self):
         return self.read_at is not None
+
+    def set_read(self, is_read):
+        self.read_at = (self.read_at or timezone.now()) if is_read else None
+        self.save(update_fields=['read_at', 'updated_at'])
