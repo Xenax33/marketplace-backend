@@ -2,7 +2,6 @@ from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
 from products.serializers import ProductSellerSerializer
-from reviews import services
 from reviews.models import Review
 
 MAX_COMMENT_LENGTH = 1000
@@ -19,7 +18,7 @@ class ReviewSerializer(BaseModelSerializer):
         read_only_fields = ('id', 'created_at')
 
     def create(self, validated_data):
-        return services.create_review(
+        return Review.objects.create_for_order(
             order=validated_data['order'],
             rating=validated_data['rating'],
             comment=validated_data['comment'],

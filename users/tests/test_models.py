@@ -1,5 +1,7 @@
 import pytest
 from django.core.exceptions import ValidationError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from users.models import User
 from users.tests.factories import AddressFactory, UserFactory
@@ -212,6 +214,36 @@ class TestUserMarkEmailVerified:
         user.refresh_from_db()
         assert user.email_verified_at is not None
         assert user.last_login is not None
+
+
+class TestUserDeleteAccount:
+    def test_soft_deletes_and_revokes_every_refresh_token(self, user):
+        tokens = [RefreshToken.for_user(user) for _ in range(2)]
+
+        user.delete_account()
+
+        assert User.all_objects.get(pk=user.pk).is_deleted
+        assert (
+            BlacklistedToken.objects.filter(
+                token__jti__in=[token['jti'] for token in tokens]
+            ).count()
+            == 2
+        )
+
+    def test_already_revoked_tokens_are_not_a_problem(self, user):
+        token = RefreshToken.for_user(user)
+        token.blacklist()
+
+        user.delete_account()
+
+        assert BlacklistedToken.objects.count() == 1
+
+    def test_other_users_tokens_stay_valid(self, user):
+        RefreshToken.for_user(UserFactory())
+
+        user.delete_account()
+
+        assert not BlacklistedToken.objects.exists()
 
 
 class TestUserRecordLogin:

@@ -10,10 +10,10 @@ from orders.tests.factories import (
     OrderItemFactory,
     PaymentFactory,
 )
-from products.models import Product
-from products.serializers import MAX_PRODUCT_IMAGES, ProductImageSerializer
+from products.managers import MAX_PRODUCT_IMAGES
+from products.models import Product, ProductImage
 from products.tests.factories import ProductFactory, ProductImageFactory
-from reviews.services import create_review
+from reviews.models import Review
 from users.tests.factories import AddressFactory, UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -90,7 +90,7 @@ class TestReviewConcurrency:
         order = OrderFactory(status=Order.Status.DELIVERED)
 
         def leave_review():
-            create_review(order, 5, 'Great seller.')
+            Review.objects.create_for_order(order, 5, 'Great seller.')
 
         outcomes = run_in_parallel(leave_review, leave_review)
 
@@ -106,9 +106,7 @@ class TestImageUploadConcurrency:
         )
 
         def upload():
-            ProductImageSerializer().create(
-                {'product': product, 'image': 'image/upload/v1/test/new.png'}
-            )
+            ProductImage.objects.add(product, 'products/new.png')
 
         outcomes = run_in_parallel(upload, upload)
 

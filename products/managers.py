@@ -1,6 +1,10 @@
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.db.models import Max
 
-from core.managers import SoftDeleteQuerySet
+from core.managers import SoftDeleteManager, SoftDeleteQuerySet
+
+MAX_PRODUCT_IMAGES = 5
 
 
 class ProductQuerySet(SoftDeleteQuerySet):
@@ -45,3 +49,29 @@ class ProductImageQuerySet(SoftDeleteQuerySet):
             queryset=self.order_by('position'),
             to_attr='ordered_images',
         )
+
+
+class ProductImageManager(
+    SoftDeleteManager.from_queryset(ProductImageQuerySet)
+):
+    def add(self, product, image, position=None):
+        product_model = self.model._meta.get_field('product').related_model
+        with transaction.atomic():
+            product = product_model.objects.select_for_update().get(
+                pk=product.pk
+            )
+            if product.images.count() >= MAX_PRODUCT_IMAGES:
+                raise ValidationError(
+                    {
+                        'image': (
+                            'A product can have at most '
+                            f'{MAX_PRODUCT_IMAGES} images.'
+                        )
+                    }
+                )
+            if position is None:
+                last_position = product.images.aggregate(Max('position'))[
+                    'position__max'
+                ]
+                position = 0 if last_position is None else last_position + 1
+            return self.create(product=product, image=image, position=position)
