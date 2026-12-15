@@ -3,7 +3,9 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from core.models import BaseModel, SoftDeleteManager, SoftDeleteQuerySet
+from core.managers import SoftDeleteManager
+from core.models import BaseModel
+from listings.managers import ListingQuerySet
 
 
 class Category(BaseModel):
@@ -30,33 +32,6 @@ class Category(BaseModel):
             raise ValidationError(
                 {'slug': 'A category with this slug already exists.'}
             )
-
-
-class ListingQuerySet(SoftDeleteQuerySet):
-    def public(self):
-        return self.filter(
-            seller__deleted_at__isnull=True, seller__is_active=True
-        )
-
-    def browsable(self):
-        return self.public().filter(status=Listing.Status.ACTIVE)
-
-    def viewable(self):
-        return self.public().filter(
-            status__in=[Listing.Status.ACTIVE, Listing.Status.SOLD_OUT]
-        )
-
-    def with_images(self):
-        return self.prefetch_related(
-            models.Prefetch(
-                'images',
-                queryset=ListingImage.objects.order_by('position'),
-                to_attr='ordered_images',
-            )
-        )
-
-    def with_card_relations(self):
-        return self.select_related('seller', 'category').with_images()
 
 
 class Listing(BaseModel):
