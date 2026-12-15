@@ -2,7 +2,6 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
-from orders import services
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments.models import Payment
 from payments.serializers import CardSerializer, PaymentSerializer
@@ -120,12 +119,12 @@ class OrderStatusUpdateSerializer(OrderDetailSerializer):
         return attrs
 
     def update(self, instance, validated_data):
-        return services.change_status(
-            order_id=instance.pk,
-            new_status=validated_data['status'],
+        instance.change_status(
+            validated_data['status'],
             changed_by=self.context['request'].user,
             transitions=self.status_transitions,
         )
+        return Order.objects.for_detail().get(pk=instance.pk)
 
 
 class SellerOrderSerializer(OrderStatusUpdateSerializer):

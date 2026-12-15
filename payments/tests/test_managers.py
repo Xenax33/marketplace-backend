@@ -40,3 +40,53 @@ class TestPaymentRecord:
         )
 
         assert payment.card_last4 == ''
+
+
+class TestSettleCancellation:
+    def test_refunds_paid_and_cancels_pending(self):
+        order = OrderFactory()
+        paid = Payment.objects.record(
+            order, Payment.Method.CARD, 'mock_1', '4242424242424242'
+        )
+        pending = Payment.objects.record(order, Payment.Method.COD)
+
+        order.payments.settle_cancellation()
+
+        paid.refresh_from_db()
+        pending.refresh_from_db()
+        assert paid.status == Payment.Status.REFUNDED
+        assert pending.status == Payment.Status.CANCELLED
+
+    def test_leaves_other_orders_alone(self):
+        order = OrderFactory()
+        other = Payment.objects.record(OrderFactory(), Payment.Method.COD)
+
+        order.payments.settle_cancellation()
+
+        other.refresh_from_db()
+        assert other.status == Payment.Status.PENDING
+
+
+class TestCollectCashOnDelivery:
+    def test_marks_pending_cash_payment_paid(self):
+        order = OrderFactory()
+        payment = Payment.objects.record(order, Payment.Method.COD)
+
+        order.payments.collect_cash_on_delivery()
+
+        payment.refresh_from_db()
+        assert payment.status == Payment.Status.PAID
+        assert payment.paid_at is not None
+
+    def test_leaves_card_payments_unchanged(self):
+        order = OrderFactory()
+        payment = Payment.objects.record(
+            order, Payment.Method.CARD, 'mock_1', '4242424242424242'
+        )
+        paid_at = payment.paid_at
+
+        order.payments.collect_cash_on_delivery()
+
+        payment.refresh_from_db()
+        assert payment.status == Payment.Status.PAID
+        assert payment.paid_at == paid_at
