@@ -5,7 +5,6 @@ import pytest
 from django.db import connection
 
 from cart.tests.factories import CartItemFactory
-from orders import services
 from orders.models import Order
 from products.models import Product
 from products.tests.factories import ProductFactory
@@ -44,10 +43,10 @@ class TestCheckoutConcurrency:
         jobs = []
         for buyer in UserFactory.create_batch(2):
             CartItemFactory(user=buyer, product=product)
-            address = AddressFactory(user=buyer)
+            AddressFactory(user=buyer)
             jobs.append(
-                lambda buyer=buyer, address=address: services.checkout(
-                    buyer, address, 'card', Decimal('50.00'), TEST_CARD
+                lambda buyer=buyer: Order.objects.checkout(
+                    buyer, 'card', Decimal('50.00'), TEST_CARD
                 )
             )
 
@@ -65,12 +64,10 @@ class TestCheckoutConcurrency:
         product = ProductFactory(quantity=10, price=Decimal('20.00'))
         buyer = UserFactory()
         CartItemFactory(user=buyer, product=product, quantity=2)
-        address = AddressFactory(user=buyer)
+        AddressFactory(user=buyer)
 
         def place_order():
-            services.checkout(
-                buyer, address, 'card', Decimal('40.00'), TEST_CARD
-            )
+            Order.objects.checkout(buyer, 'card', Decimal('40.00'), TEST_CARD)
 
         outcomes = run_at_the_same_time(place_order, place_order)
 

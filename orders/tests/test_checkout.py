@@ -2,14 +2,15 @@ from decimal import Decimal
 
 import pytest
 import time_machine
+from django.core.files.base import ContentFile
 from django.urls import reverse
 from rest_framework import status
 
 from cart.models import CartItem
 from cart.tests.factories import CartItemFactory
-from orders import services
 from orders.models import Order, OrderItem, OrderStatusHistory
 from payments.models import Payment
+from products.managers import ProductQuerySet
 from products.models import Product
 from products.tests.factories import ProductFactory
 from users.tests.factories import AddressFactory, UserFactory
@@ -39,9 +40,8 @@ def add_to_cart(user, price='10.00', quantity=1, stock=5, seller=None):
     return CartItemFactory(user=user, product=product, quantity=quantity)
 
 
-def checkout(client, address, expected_total, method='card', card=None):
+def checkout(client, expected_total, method='card', card=None):
     payload = {
-        'address': address.pk,
         'payment_method': method,
         'expected_total': expected_total,
     }
@@ -57,7 +57,7 @@ class TestSuccessfulCheckout:
         add_to_cart(user, '5.50', seller=first_seller)
         add_to_cart(user, '100.00', seller=second_seller)
 
-        response = checkout(auth_client, address, '125.50')
+        response = checkout(auth_client, '125.50')
 
         assert response.status_code == status.HTTP_201_CREATED
         orders = response.data['orders']
@@ -76,7 +76,7 @@ class TestSuccessfulCheckout:
     ):
         item = add_to_cart(user, '40.00', quantity=2)
 
-        response = checkout(auth_client, address, '80.00')
+        response = checkout(auth_client, '80.00')
 
         [order] = response.data['orders']
         assert order['status'] == Order.Status.PENDING
@@ -90,7 +90,7 @@ class TestSuccessfulCheckout:
     def test_snapshots_survive_later_changes(self, auth_client, user, address):
         item = add_to_cart(user, '40.00')
         original_title = item.product.title
-        checkout(auth_client, address, '40.00')
+        checkout(auth_client, '40.00')
 
         item.product.price = Decimal('99.00')
         item.product.title = 'Renamed'
@@ -109,7 +109,7 @@ class TestSuccessfulCheckout:
         add_to_cart(user, '10.00', seller=UserFactory())
         add_to_cart(user, '20.00', seller=UserFactory())
 
-        response = checkout(auth_client, address, '30.00')
+        response = checkout(auth_client, '30.00')
 
         payments = [order['payment'] for order in response.data['orders']]
         assert {payment['status'] for payment in payments} == {'paid'}
@@ -123,7 +123,7 @@ class TestSuccessfulCheckout:
     ):
         add_to_cart(user, '10.00')
 
-        response = checkout(auth_client, address, '10.00', method='cod')
+        response = checkout(auth_client, '10.00', method='cod')
 
         payment = response.data['orders'][0]['payment']
         assert payment['method'] == 'cod'
@@ -137,7 +137,7 @@ class TestSuccessfulCheckout:
         partial = add_to_cart(user, '10.00', quantity=2, stock=5)
         everything = add_to_cart(user, '10.00', quantity=3, stock=3)
 
-        checkout(auth_client, address, '50.00')
+        checkout(auth_client, '50.00')
 
         partial.product.refresh_from_db()
         everything.product.refresh_from_db()
@@ -151,7 +151,7 @@ class TestSuccessfulCheckout:
     ):
         add_to_cart(user)
 
-        response = checkout(auth_client, address, '10.00')
+        response = checkout(auth_client, '10.00')
 
         [history] = response.data['orders'][0]['status_history']
         assert history['from_status'] == ''
@@ -164,7 +164,7 @@ class TestSuccessfulCheckout:
         bought = add_to_cart(user, '10.00')
         unavailable = add_to_cart(user, '20.00', quantity=9, stock=1)
 
-        response = checkout(auth_client, address, '10.00')
+        response = checkout(auth_client, '10.00')
 
         assert response.status_code == status.HTTP_201_CREATED
         assert CartItem.all_objects.get(pk=bought.pk).is_deleted
@@ -174,11 +174,24 @@ class TestSuccessfulCheckout:
     def test_history_row_belongs_to_order(self, auth_client, user, address):
         add_to_cart(user)
 
-        checkout(auth_client, address, '10.00')
+        checkout(auth_client, '10.00')
 
         history = OrderStatusHistory.objects.get()
         assert history.order == Order.objects.get()
         assert str(history) == f'Order {history.order_id}: created -> pending'
+
+    def test_avatars_in_the_response_are_absolute_urls(
+        self, auth_client, user, address
+    ):
+        seller = UserFactory()
+        seller.avatar.save('seller.png', ContentFile(b'avatar'))
+        add_to_cart(user, seller=seller)
+
+        response = checkout(auth_client, '10.00')
+
+        assert response.data['orders'][0]['seller']['avatar'] == (
+            f'http://testserver{seller.avatar.url}'
+        )
 
     def test_cash_on_delivery_ignores_card_details(
         self, auth_client, user, address
@@ -188,7 +201,6 @@ class TestSuccessfulCheckout:
         response = auth_client.post(
             CHECKOUT_URL,
             {
-                'address': address.pk,
                 'payment_method': 'cod',
                 'card': {**TEST_CARD, 'number': '4000 0000 0000 0002'},
                 'expected_total': '10.00',
@@ -214,9 +226,7 @@ class TestSuccessfulCheckout:
     ):
         add_to_cart(user)
 
-        response = checkout(
-            auth_client, address, '10.00', card={**TEST_CARD, **card}
-        )
+        response = checkout(auth_client, '10.00', card={**TEST_CARD, **card})
 
         assert response.status_code == status.HTTP_201_CREATED
 
@@ -228,7 +238,6 @@ class TestSuccessfulCheckout:
         with time_machine.travel('2030-06-15'):
             response = checkout(
                 auth_client,
-                address,
                 '10.00',
                 card={**TEST_CARD, 'exp_month': 6, 'exp_year': 2030},
             )
@@ -242,7 +251,6 @@ class TestRejectedCheckout:
 
         response = checkout(
             auth_client,
-            address,
             '10.00',
             card={**TEST_CARD, 'number': '4000 0000 0000 0002'},
         )
@@ -259,7 +267,7 @@ class TestRejectedCheckout:
     ):
         add_to_cart(user, '10.00')
 
-        response = checkout(auth_client, address, '9.00')
+        response = checkout(auth_client, '9.00')
 
         assert response.status_code == status.HTTP_409_CONFLICT
         assert 'Prices changed' in str(response.data['detail'])
@@ -269,17 +277,17 @@ class TestRejectedCheckout:
         self, auth_client, user, address, monkeypatch
     ):
         item = add_to_cart(user, '10.00', quantity=2, stock=2)
-        real_lock = services.lock_products
+        real_lock = ProductQuerySet.lock_for_update
 
-        def lock_after_someone_else_bought(product_ids):
+        def lock_after_someone_else_bought(queryset, product_ids):
             Product.objects.filter(pk=item.product_id).update(quantity=1)
-            return real_lock(product_ids)
+            return real_lock(queryset, product_ids)
 
         monkeypatch.setattr(
-            services, 'lock_products', lock_after_someone_else_bought
+            ProductQuerySet, 'lock_for_update', lock_after_someone_else_bought
         )
 
-        response = checkout(auth_client, address, '20.00')
+        response = checkout(auth_client, '20.00')
 
         assert response.status_code == status.HTTP_409_CONFLICT
         assert not Order.objects.exists()
@@ -291,14 +299,14 @@ class TestRejectedCheckout:
         item = add_to_cart(user, '10.00', quantity=2, stock=3)
         CartItemFactory(user=user, product=item.product, quantity=2)
 
-        response = checkout(auth_client, address, '40.00')
+        response = checkout(auth_client, '40.00')
 
         assert response.status_code == status.HTTP_409_CONFLICT
         item.product.refresh_from_db()
         assert item.product.quantity == 3
 
     def test_empty_cart_returns_400(self, auth_client, address):
-        response = checkout(auth_client, address, '0.00')
+        response = checkout(auth_client, '0.00')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'nothing to check out' in str(response.data)
@@ -308,17 +316,32 @@ class TestRejectedCheckout:
     ):
         add_to_cart(user, '10.00', quantity=9, stock=1)
 
-        response = checkout(auth_client, address, '0.00')
+        response = checkout(auth_client, '0.00')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_other_users_address_is_rejected(self, auth_client, user):
+    def test_without_an_address_returns_400(self, auth_client, user):
+        item = add_to_cart(user)
+
+        response = checkout(auth_client, '10.00')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data == {
+            'non_field_errors': ['Add a shipping address before checking out.']
+        }
+        assert not Order.objects.exists()
+        item.product.refresh_from_db()
+        assert item.product.quantity == 5
+        assert CartItem.objects.filter(pk=item.pk).exists()
+
+    def test_another_users_address_is_never_used(self, auth_client, user):
         add_to_cart(user)
+        AddressFactory()
 
-        response = checkout(auth_client, AddressFactory(), '10.00')
+        response = checkout(auth_client, '10.00')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'address' in response.data
+        assert not Order.objects.exists()
 
     def test_card_method_requires_card(self, auth_client, user, address):
         add_to_cart(user)
@@ -326,7 +349,6 @@ class TestRejectedCheckout:
         response = auth_client.post(
             CHECKOUT_URL,
             {
-                'address': address.pk,
                 'payment_method': 'card',
                 'expected_total': '10.00',
             },
@@ -359,7 +381,6 @@ class TestRejectedCheckout:
 
         response = checkout(
             auth_client,
-            address,
             '10.00',
             card={**TEST_CARD, card_field: value},
         )
@@ -381,7 +402,6 @@ class TestRejectedCheckout:
         with time_machine.travel('2030-06-15'):
             response = checkout(
                 auth_client,
-                address,
                 '10.00',
                 card={**TEST_CARD, 'exp_month': 5, 'exp_year': 2030},
             )
@@ -390,25 +410,50 @@ class TestRejectedCheckout:
         assert 'expired' in str(response.data['card'])
         assert not Order.objects.exists()
 
-    def test_deleted_address_is_rejected(self, auth_client, user, address):
+    def test_deleted_address_is_not_used(self, auth_client, user, address):
         add_to_cart(user)
         address.soft_delete()
 
-        response = checkout(auth_client, address, '10.00')
+        response = checkout(auth_client, '10.00')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'address' in response.data
+        assert 'shipping address' in str(response.data['non_field_errors'])
         assert not Order.objects.exists()
+
+    def test_empty_cart_is_reported_before_a_missing_address(
+        self, auth_client
+    ):
+        response = checkout(auth_client, '0.00')
+
+        assert response.data == {
+            'non_field_errors': ['Your cart has nothing to check out.']
+        }
+
+    def test_ignores_an_address_field_in_the_request(
+        self, auth_client, user, address
+    ):
+        add_to_cart(user)
+
+        response = auth_client.post(
+            CHECKOUT_URL,
+            {
+                'address': AddressFactory().pk,
+                'payment_method': 'cod',
+                'expected_total': '10.00',
+            },
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['orders'][0]['shipping_address']['city'] == (
+            'Lahore'
+        )
 
     def test_requires_mandatory_fields(self, auth_client):
         response = auth_client.post(CHECKOUT_URL, {}, format='json')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert set(response.data) == {
-            'address',
-            'payment_method',
-            'expected_total',
-        }
+        assert set(response.data) == {'payment_method', 'expected_total'}
 
     @pytest.mark.parametrize(
         ('field', 'value'),
@@ -419,7 +464,6 @@ class TestRejectedCheckout:
     ):
         add_to_cart(user)
         payload = {
-            'address': address.pk,
             'payment_method': 'cod',
             'expected_total': '10.00',
             field: value,

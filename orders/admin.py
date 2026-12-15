@@ -36,7 +36,7 @@ class OrderStatusHistoryInline(ReadOnlyInline):
 @admin.register(Order)
 class OrderAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        '__str__',
+        'id',
         'buyer',
         'seller',
         'status',
@@ -73,7 +73,13 @@ class OrderAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
 
 @admin.register(OrderItem)
 class OrderItemAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
-    list_display = ('__str__', 'order', 'unit_price', 'quantity')
+    list_display = (
+        'id',
+        'order',
+        'product_title',
+        'unit_price',
+        'quantity',
+    )
     list_select_related = ('order',)
     search_fields = ('product_title', '=order__id')
     ordering = ('-created_at',)
