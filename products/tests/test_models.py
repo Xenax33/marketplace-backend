@@ -1,7 +1,13 @@
 import pytest
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 
 from products.models import Category, Product, ProductImage
-from products.tests.factories import ProductFactory, ProductImageFactory
+from products.tests.factories import (
+    CategoryFactory,
+    ProductFactory,
+    ProductImageFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -67,14 +73,65 @@ class TestSoftDeleteCascade:
         assert not ProductImage.all_objects.get(pk=other_image.pk).is_deleted
 
 
-def test_initial_categories_are_seeded():
-    assert Category.objects.filter(slug='electronics').exists()
-    assert Category.objects.filter(slug='mobile-phones').exists()
+class TestCategorySeed:
+    def test_initial_categories_are_seeded(self):
+        assert Category.objects.filter(slug='electronics').exists()
+        assert Category.objects.filter(slug='mobile-phones').exists()
 
 
-def test_str_methods():
-    image = ProductImageFactory(position=2)
+class TestCategoryValidateUnique:
+    def test_rejects_slug_of_live_category(self):
+        CategoryFactory(slug='gadgets')
 
-    assert str(image.product) == image.product.title
-    assert str(image.product.category) == image.product.category.name
-    assert str(image) == f'Image 2 of product {image.product_id}'
+        with pytest.raises(ValidationError, match='already exists') as error:
+            Category(name='Gadgets', slug='gadgets').validate_unique()
+
+        assert set(error.value.message_dict) == {'slug'}
+
+    def test_rejects_slug_of_deleted_category(self):
+        CategoryFactory(slug='retired').soft_delete()
+
+        with pytest.raises(ValidationError, match='already exists'):
+            Category(name='Retired', slug='retired').validate_unique()
+
+    def test_accepts_unused_slug(self):
+        CategoryFactory(slug='gadgets')
+
+        Category(name='Gizmos', slug='gizmos').validate_unique()
+
+    def test_accepts_own_slug(self):
+        category = CategoryFactory(slug='gadgets')
+
+        category.validate_unique()
+
+    def test_skips_excluded_slug(self):
+        CategoryFactory(slug='gadgets')
+
+        Category(name='Gadgets', slug='gadgets').validate_unique(
+            exclude={'slug'}
+        )
+
+
+class TestProductQuantity:
+    def test_database_rejects_negative_quantity(self):
+        product = ProductFactory()
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Product.objects.filter(pk=product.pk).update(quantity=-1)
+
+    def test_full_clean_rejects_negative_quantity(self):
+        product = ProductFactory.build(quantity=-1)
+
+        with pytest.raises(ValidationError) as error:
+            product.full_clean(exclude={'seller', 'category'})
+
+        assert set(error.value.message_dict) == {'quantity'}
+
+
+class TestStr:
+    def test_str_methods(self):
+        image = ProductImageFactory(position=2)
+
+        assert str(image.product) == image.product.title
+        assert str(image.product.category) == image.product.category.name
+        assert str(image) == f'Image 2 of product {image.product_id}'
