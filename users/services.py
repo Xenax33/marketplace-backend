@@ -81,7 +81,6 @@ def verify_otp(phone_number, purpose, code):
         otp.save(update_fields=['attempts', 'updated_at'])
         raise invalid
 
-    # Conditional update so two concurrent requests can't both use the code.
     marked_used = PhoneOTP.objects.filter(
         pk=otp.pk, verified_at__isnull=True
     ).update(verified_at=now, updated_at=now)
