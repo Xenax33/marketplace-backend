@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import environ
@@ -10,6 +11,8 @@ environ.Env.read_env(BASE_DIR / '.env')
 SECRET_KEY = env('SECRET_KEY')
 DEBUG = env('DEBUG')
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
+TESTING = 'PYTEST_VERSION' in os.environ
+DEV_TOOLS_ENABLED = DEBUG and not TESTING
 
 DEFAULT_APPS = [
     'django.contrib.admin',
@@ -41,6 +44,34 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+DEV_APPS = [
+    'debug_toolbar',
+    'silk',
+]
+DEV_MIDDLEWARE = [
+    'debug_toolbar.middleware.DebugToolbarMiddleware',
+    'silk.middleware.SilkyMiddleware',
+]
+LOGIN_URL = 'admin:login'
+SILKY_AUTHENTICATION = True
+SILKY_AUTHORISATION = True
+SILKY_SENSITIVE_KEYS = {
+    'access',
+    'api',
+    'key',
+    'otp',
+    'password',
+    'refresh',
+    'secret',
+    'signature',
+    'token',
+    'username',
+}
+if DEV_TOOLS_ENABLED:
+    INSTALLED_APPS += DEV_APPS
+    MIDDLEWARE = DEV_MIDDLEWARE + MIDDLEWARE
+    INTERNAL_IPS = ['127.0.0.1']
 
 ROOT_URLCONF = 'config.urls'
 
