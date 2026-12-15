@@ -48,6 +48,26 @@ class TestSearch:
         assert response.status_code == status.HTTP_200_OK
         assert response.data['count'] == 0
 
+    def test_blank_search_returns_every_product(self, api_client):
+        products = ProductFactory.create_batch(2)
+
+        response = browse(api_client, search='   ')
+
+        assert sorted(result_ids(response)) == sorted(
+            product.pk for product in products
+        )
+
+    @pytest.mark.parametrize('term', ['100%', '%', 'cotton_'])
+    def test_special_characters_are_matched_literally(self, api_client, term):
+        match = ProductFactory(
+            title='100% cotton_shirt', description='Soft fabric.'
+        )
+        ProductFactory(title='Plain shirt', description='Soft fabric.')
+
+        response = browse(api_client, search=term)
+
+        assert result_ids(response) == [match.pk]
+
     def test_never_returns_hidden_or_sold_out_products(self, api_client):
         ProductFactory(title='Leica camera', status=Product.Status.HIDDEN)
         ProductFactory(title='Leica lens', quantity=0)
@@ -159,6 +179,34 @@ class TestFilters:
         with django_assert_num_queries(3):
             browse(api_client, city='lahore', search='bike', ordering='price')
 
+    def test_min_price_above_max_price_returns_empty_page(self, api_client):
+        ProductFactory(price=Decimal('50.00'))
+
+        response = browse(api_client, min_price='100', max_price='10')
+
+        assert response.status_code == status.HTTP_200_OK
+        assert result_ids(response) == []
+
+    def test_unknown_city_returns_empty_page(self, api_client):
+        ProductFactory(city='Lahore')
+
+        response = browse(api_client, city='Atlantis')
+
+        assert response.status_code == status.HTTP_200_OK
+        assert result_ids(response) == []
+
+    def test_products_in_deleted_category_are_hidden(self, api_client):
+        product = ProductFactory()
+        product.category.soft_delete()
+
+        browse_response = browse(api_client)
+        detail_response = api_client.get(
+            reverse('product_detail', args=[product.pk])
+        )
+
+        assert result_ids(browse_response) == []
+        assert detail_response.status_code == status.HTTP_404_NOT_FOUND
+
 
 class TestOrdering:
     def test_defaults_to_newest_first(self, api_client):
@@ -251,14 +299,23 @@ class TestMyProductFilters:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_products_in_deleted_category_are_hidden(api_client):
-    product = ProductFactory()
-    product.category.soft_delete()
+class TestPagination:
+    def test_splits_results_into_pages_of_twenty(self, api_client):
+        ProductFactory.create_batch(21)
 
-    browse_response = browse(api_client)
-    detail_response = api_client.get(
-        reverse('product_detail', args=[product.pk])
-    )
+        first_page = browse(api_client)
+        second_page = browse(api_client, page=2)
 
-    assert result_ids(browse_response) == []
-    assert detail_response.status_code == status.HTTP_404_NOT_FOUND
+        assert first_page.data['count'] == 21
+        assert len(first_page.data['results']) == 20
+        assert first_page.data['next'] is not None
+        assert len(second_page.data['results']) == 1
+        assert second_page.data['next'] is None
+
+    @pytest.mark.parametrize('page', ['2', '0', 'last-but-one'])
+    def test_invalid_page_returns_404(self, api_client, page):
+        ProductFactory()
+
+        response = browse(api_client, page=page)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
