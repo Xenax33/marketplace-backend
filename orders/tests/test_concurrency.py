@@ -4,7 +4,6 @@ import pytest
 
 from cart.tests.factories import CartItemFactory
 from core.tests.helpers import run_in_parallel
-from orders import services
 from orders.models import Order
 from orders.tests.factories import (
     OrderFactory,
@@ -67,14 +66,12 @@ class TestStatusChangeConcurrency:
         OrderItemFactory(order=order, quantity=1)
 
         outcomes = run_in_parallel(
-            lambda: services.change_status(
-                order.pk,
+            lambda: Order.objects.get(pk=order.pk).change_status(
                 Order.Status.CANCELLED,
                 order.buyer,
                 Order.BUYER_TRANSITIONS,
             ),
-            lambda: services.change_status(
-                order.pk,
+            lambda: Order.objects.get(pk=order.pk).change_status(
                 Order.Status.CONFIRMED,
                 order.seller,
                 Order.SELLER_TRANSITIONS,
