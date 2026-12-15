@@ -1,10 +1,16 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 
 class SoftDeleteQuerySet(models.QuerySet):
     def delete(self):
-        return self.update(deleted_at=timezone.now())
+        with transaction.atomic():
+            for relation in self.model.soft_delete_cascade:
+                reverse_relation = self.model._meta.get_field(relation)
+                reverse_relation.related_model.objects.filter(
+                    **{f'{reverse_relation.field.name}__in': self}
+                ).delete()
+            return self.update(deleted_at=timezone.now())
 
     def hard_delete(self):
         return super().delete()

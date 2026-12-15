@@ -42,6 +42,12 @@ def api_client():
 
 
 @pytest.fixture
+def admin_client(client, db):
+    client.force_login(UserFactory(is_staff=True, is_superuser=True))
+    return client
+
+
+@pytest.fixture
 def auth_client(api_client, user):
     api_client.force_authenticate(user=user)
     return api_client

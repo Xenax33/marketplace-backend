@@ -19,7 +19,11 @@ class TestSoftDelete:
         with CaptureQueriesContext(connection) as context:
             user.soft_delete()
 
-        sql = context.captured_queries[0]['sql']
+        [sql] = [
+            query['sql']
+            for query in context.captured_queries
+            if query['sql'].startswith('UPDATE')
+        ]
         assert '"deleted_at"' in sql
         assert '"updated_at"' not in sql
         assert '"username"' not in sql

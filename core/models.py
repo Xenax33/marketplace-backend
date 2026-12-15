@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from core.managers import SoftDeleteManager, SoftDeleteQuerySet
@@ -18,6 +18,8 @@ class SoftDeleteMixin(models.Model):
     objects = SoftDeleteManager()
     all_objects = models.Manager.from_queryset(SoftDeleteQuerySet)()
 
+    soft_delete_cascade = ()
+
     class Meta:
         abstract = True
 
@@ -26,8 +28,11 @@ class SoftDeleteMixin(models.Model):
         return self.deleted_at is not None
 
     def soft_delete(self):
-        self.deleted_at = timezone.now()
-        self.save(update_fields=['deleted_at'])
+        with transaction.atomic():
+            self.deleted_at = timezone.now()
+            self.save(update_fields=['deleted_at'])
+            for relation in self.soft_delete_cascade:
+                getattr(self, relation).all().delete()
 
     def restore(self):
         self.deleted_at = None
