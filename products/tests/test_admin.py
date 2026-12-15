@@ -159,3 +159,27 @@ class TestProductImageAdmin:
         )
 
         assert image in response.context['cl'].result_list
+
+    def test_columns_are_real_fields_with_id_as_the_edit_link(
+        self, admin_client
+    ):
+        image = ProductImageFactory()
+
+        response = admin_client.get(
+            reverse('admin:products_productimage_changelist')
+        )
+
+        changelist = response.context['cl']
+        assert changelist.list_display == [
+            'action_checkbox',
+            'id',
+            'product',
+            'position',
+            'created_at',
+            'is_deleted',
+        ]
+        assert '__str__' not in changelist.list_display
+        assert (
+            reverse('admin:products_productimage_change', args=[image.pk])
+            in response.content.decode()
+        )
