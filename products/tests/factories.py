@@ -34,5 +34,5 @@ class ProductImageFactory(factory.django.DjangoModelFactory):
         model = ProductImage
 
     product = factory.SubFactory(ProductFactory)
-    image = 'image/upload/v1/test/product.png'
+    image = factory.django.ImageField(filename='product.png')
     position = factory.Sequence(lambda n: n)

@@ -1,4 +1,3 @@
-from cloudinary.models import CloudinaryField
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -83,7 +82,7 @@ class ProductImage(BaseModel):
     product = models.ForeignKey(
         Product, on_delete=models.CASCADE, related_name='images'
     )
-    image = CloudinaryField('image', folder='products')
+    image = models.ImageField(upload_to='products/')
     position = models.SmallIntegerField(default=0)
 
     def __str__(self):
