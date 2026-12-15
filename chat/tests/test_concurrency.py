@@ -3,7 +3,6 @@ import threading
 import pytest
 from django.db import connection
 
-from chat import services
 from chat.models import Conversation, Message
 from chat.tests.factories import ConversationFactory
 from notifications.models import Notification
@@ -36,7 +35,7 @@ class TestChatConcurrency:
         product = ProductFactory()
 
         run_in_parallel(
-            lambda: services.start_conversation(
+            lambda: Conversation.objects.start(
                 buyer, product, 'Still available?'
             ),
             count=2,
@@ -52,8 +51,8 @@ class TestChatConcurrency:
         conversation = ConversationFactory()
 
         run_in_parallel(
-            lambda: services.send_message(
-                conversation, conversation.buyer, 'Hello?'
+            lambda: Conversation.objects.get(pk=conversation.pk).send_message(
+                conversation.buyer, 'Hello?'
             ),
             count=3,
         )

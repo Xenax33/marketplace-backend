@@ -10,7 +10,6 @@ from rest_framework.generics import (
 )
 from rest_framework.response import Response
 
-from chat import services
 from chat.filters import MessageFilter
 from chat.models import Conversation, Message
 from chat.serializers import (
@@ -77,9 +76,7 @@ class ConversationMarkReadAPIView(ConversationAccessMixin, GenericAPIView):
 
     @extend_schema(request=None, responses=MarkReadSerializer)
     def post(self, request, conversation_pk):
-        marked_read = services.mark_conversation_read(
-            self.conversation, request.user
-        )
+        marked_read = self.conversation.mark_read_for(request.user)
         return Response(
             {'marked_read': marked_read}, status=status.HTTP_200_OK
         )

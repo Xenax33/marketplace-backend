@@ -6,7 +6,7 @@ from core.admin import SoftDeleteAdminMixin
 
 @admin.register(Conversation)
 class ConversationAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
-    list_display = ('__str__', 'buyer', 'product', 'created_at', 'is_deleted')
+    list_display = ('id', 'buyer', 'product', 'created_at', 'is_deleted')
     list_select_related = ('buyer', 'product')
     search_fields = ('buyer__username', 'product__title')
     raw_id_fields = ('buyer', 'product')
@@ -17,7 +17,7 @@ class ConversationAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
 @admin.register(Message)
 class MessageAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        '__str__',
+        'id',
         'sender',
         'conversation',
         'read_at',
