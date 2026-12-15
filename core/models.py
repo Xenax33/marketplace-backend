@@ -1,33 +1,18 @@
 from django.db import models
 from django.utils import timezone
 
-
-class SoftDeleteQuerySet(models.QuerySet):
-    def delete(self):
-        now = timezone.now()
-        return self.update(deleted_at=now, updated_at=now)
-
-    def hard_delete(self):
-        return super().delete()
-
-    def restore(self):
-        return self.update(deleted_at=None, updated_at=timezone.now())
-
-    def alive(self):
-        return self.filter(deleted_at__isnull=True)
-
-    def deleted(self):
-        return self.filter(deleted_at__isnull=False)
+from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 
 
-class SoftDeleteManager(models.Manager.from_queryset(SoftDeleteQuerySet)):
-    def get_queryset(self):
-        return super().get_queryset().alive()
-
-
-class BaseModel(models.Model):
+class TimeStampedModel(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class SoftDeleteMixin(models.Model):
     deleted_at = models.DateTimeField(null=True, blank=True)
 
     objects = SoftDeleteManager()
@@ -42,14 +27,19 @@ class BaseModel(models.Model):
 
     def soft_delete(self):
         self.deleted_at = timezone.now()
-        self.save(update_fields=['deleted_at', 'updated_at'])
+        self.save(update_fields=['deleted_at'])
 
     def restore(self):
         self.deleted_at = None
-        self.save(update_fields=['deleted_at', 'updated_at'])
+        self.save(update_fields=['deleted_at'])
 
     def delete(self, using=None, keep_parents=False):
         self.soft_delete()
 
     def hard_delete(self, using=None, keep_parents=False):
         return super().delete(using=using, keep_parents=keep_parents)
+
+
+class BaseModel(TimeStampedModel, SoftDeleteMixin):
+    class Meta:
+        abstract = True
