@@ -105,6 +105,55 @@ class TestStartConversation:
 
         assert Message.objects.get().body == 'hello'
 
+    def test_accepts_body_of_maximum_length(self, auth_client):
+        response = start(
+            auth_client, ProductFactory(), 'x' * MAX_MESSAGE_LENGTH
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    @pytest.mark.parametrize('product_id', [999999, 'abc', None])
+    def test_rejects_invalid_product(self, auth_client, product_id):
+        response = auth_client.post(
+            CONVERSATIONS_URL,
+            {'product': product_id, 'body': 'Hi'},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'product'}
+        assert not Conversation.objects.exists()
+
+    def test_rejects_deleted_product(self, auth_client):
+        product = ProductFactory()
+        product.delete()
+
+        response = start(auth_client, product)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'product' in response.data
+
+    def test_rejects_product_of_deleted_seller(self, auth_client):
+        product = ProductFactory()
+        product.seller.soft_delete()
+
+        response = start(auth_client, product)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'product' in response.data
+
+    def test_requires_mandatory_fields(self, auth_client):
+        response = auth_client.post(CONVERSATIONS_URL, {}, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'product', 'body'}
+
+    def test_requires_authentication(self, api_client):
+        response = start(api_client, ProductFactory())
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert not Conversation.objects.exists()
+
 
 class TestInbox:
     def test_shows_conversations_as_buyer_and_seller(self, auth_client, user):
@@ -197,6 +246,55 @@ class TestMessages:
 
         assert [m['id'] for m in response.data['results']] == [new.pk]
 
+    def test_invalid_after_returns_400(self, auth_client, user):
+        conversation = ConversationFactory(buyer=user)
+
+        response = auth_client.get(
+            messages_url(conversation), {'after': 'latest'}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'after'}
+
+    @pytest.mark.parametrize(
+        'body', ['', '   ', 'x' * (MAX_MESSAGE_LENGTH + 1)]
+    )
+    def test_rejects_invalid_body(self, auth_client, user, body):
+        conversation = ConversationFactory(buyer=user)
+
+        response = send(auth_client, conversation, body)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'body'}
+        assert not conversation.messages.exists()
+
+    def test_accepts_body_of_maximum_length(self, auth_client, user):
+        conversation = ConversationFactory(buyer=user)
+
+        response = send(auth_client, conversation, 'x' * MAX_MESSAGE_LENGTH)
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_unknown_conversation_returns_404(self, auth_client):
+        response = auth_client.get(
+            reverse('message_list_create', args=[999999])
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_requires_authentication(self, api_client):
+        conversation = ConversationFactory()
+
+        responses = [
+            api_client.get(messages_url(conversation)),
+            send(api_client, conversation, 'Hi'),
+        ]
+
+        assert all(
+            r.status_code == status.HTTP_401_UNAUTHORIZED for r in responses
+        )
+        assert not conversation.messages.exists()
+
     def test_seller_can_reply(self, api_client):
         conversation = ConversationFactory()
         seller = conversation.product.seller
@@ -264,6 +362,26 @@ class TestMarkRead:
 
         auth_client.get(messages_url(conversation))
 
+        message.refresh_from_db()
+        assert message.read_at is None
+
+    def test_nothing_unread_marks_zero(self, auth_client, user):
+        conversation = ConversationFactory(buyer=user)
+        MessageFactory(conversation=conversation, sender=user)
+
+        response = auth_client.post(read_url(conversation))
+
+        assert response.data == {'marked_read': 0}
+
+    def test_requires_authentication(self, api_client):
+        conversation = ConversationFactory()
+        message = MessageFactory(
+            conversation=conversation, sender=conversation.product.seller
+        )
+
+        response = api_client.post(read_url(conversation))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
         message.refresh_from_db()
         assert message.read_at is None
 
