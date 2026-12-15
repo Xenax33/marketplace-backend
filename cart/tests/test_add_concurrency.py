@@ -1,11 +1,10 @@
 import threading
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import connection
-from rest_framework.exceptions import ValidationError
 
 from cart.models import CartItem
-from cart.services import add_to_cart
 from products.tests.factories import ProductFactory
 from users.tests.factories import UserFactory
 
@@ -19,7 +18,7 @@ def add_in_parallel(user, product, quantity, count=2):
     def add():
         try:
             barrier.wait()
-            add_to_cart(user, product, quantity)
+            CartItem.objects.add(user, product, quantity)
             outcomes.append('added')
         except ValidationError:
             outcomes.append('rejected')

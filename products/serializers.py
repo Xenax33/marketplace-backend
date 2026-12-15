@@ -1,6 +1,4 @@
 from django.db.models import Max
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.serializers import BaseModelSerializer
@@ -14,6 +12,15 @@ EDITABLE_STATUS_CHOICES = (
     (Product.Status.ACTIVE, Product.Status.ACTIVE.label),
     (Product.Status.HIDDEN, Product.Status.HIDDEN.label),
 )
+
+
+class CoverImageField(serializers.ImageField):
+    def __init__(self, **kwargs):
+        super().__init__(read_only=True, allow_null=True, source='*', **kwargs)
+
+    def get_attribute(self, product):
+        images = product.ordered_images
+        return images[0].image if images else None
 
 
 class CategorySerializer(BaseModelSerializer):
@@ -69,7 +76,7 @@ class ProductImagePositionSerializer(ProductImageSerializer):
 class ProductListSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(slug_field='slug', read_only=True)
     seller = ProductSellerSerializer(read_only=True)
-    cover_image = serializers.SerializerMethodField()
+    cover_image = CoverImageField()
 
     class Meta:
         model = Product
@@ -85,13 +92,6 @@ class ProductListSerializer(BaseModelSerializer):
             'cover_image',
             'created_at',
         )
-
-    @extend_schema_field(OpenApiTypes.URI)
-    def get_cover_image(self, product):
-        images = product.ordered_images
-        if not images:
-            return None
-        return self.context['request'].build_absolute_uri(images[0].image.url)
 
 
 class ProductDetailSerializer(ProductListSerializer):

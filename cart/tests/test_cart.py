@@ -2,8 +2,8 @@ from decimal import Decimal
 
 import pytest
 
+from cart.cart import Cart
 from cart.models import CartItem
-from cart.services import get_cart
 from cart.tests.factories import CartItemFactory
 from products.models import Product
 from products.tests.factories import ProductFactory
@@ -16,7 +16,7 @@ SOLD_OUT = CartItem.UnavailableReason.SOLD_OUT
 NOT_ENOUGH_STOCK = CartItem.UnavailableReason.NOT_ENOUGH_STOCK
 
 
-class TestGetCart:
+class TestCartForUser:
     def test_groups_items_by_seller_with_subtotals(self, user):
         first_seller, second_seller = UserFactory.create_batch(2)
         CartItemFactory(
@@ -37,7 +37,7 @@ class TestGetCart:
             ),
         )
 
-        cart = get_cart(user)
+        cart = Cart.for_user(user)
 
         assert [seller_cart.seller for seller_cart in cart.sellers] == [
             first_seller,
@@ -49,7 +49,7 @@ class TestGetCart:
         assert cart.item_count == 4
 
     def test_empty_cart(self, user):
-        cart = get_cart(user)
+        cart = Cart.for_user(user)
 
         assert cart.sellers == []
         assert cart.total == Decimal('0.00')
@@ -58,7 +58,7 @@ class TestGetCart:
     def test_excludes_other_users_items(self, user):
         CartItemFactory()
 
-        assert get_cart(user).sellers == []
+        assert Cart.for_user(user).sellers == []
 
     @pytest.mark.parametrize(
         ('make_unavailable', 'reason'),
@@ -89,7 +89,7 @@ class TestGetCart:
         item.product.save()
         item.save()
 
-        cart = get_cart(user)
+        cart = Cart.for_user(user)
 
         [cart_item] = cart.sellers[0].items
         assert cart_item.unavailable_reason == reason
@@ -105,7 +105,7 @@ class TestProductDeletion:
         item.product.delete()
 
         assert CartItem.all_objects.get(pk=item.pk).is_deleted
-        assert get_cart(user).sellers == []
+        assert Cart.for_user(user).sellers == []
 
     def test_bulk_deleting_products_removes_them_from_carts(self, user):
         item = CartItemFactory(user=user)

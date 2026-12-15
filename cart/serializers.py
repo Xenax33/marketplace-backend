@@ -1,19 +1,16 @@
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from cart import services
 from cart.models import CartItem
 from core.serializers import BaseModelSerializer
 from products.models import Product
-from products.serializers import ProductSellerSerializer
+from products.serializers import CoverImageField, ProductSellerSerializer
 
 MONEY_FIELD_KWARGS = {'max_digits': 12, 'decimal_places': 2, 'read_only': True}
 
 
 class CartProductSerializer(BaseModelSerializer):
     available_quantity = serializers.IntegerField(source='quantity')
-    cover_image = serializers.SerializerMethodField()
+    cover_image = CoverImageField()
 
     class Meta:
         model = Product
@@ -26,11 +23,6 @@ class CartProductSerializer(BaseModelSerializer):
             'cover_image',
         )
         read_only_fields = fields
-
-    @extend_schema_field(OpenApiTypes.URI)
-    def get_cover_image(self, product):
-        images = product.ordered_images
-        return images[0].image.url if images else None
 
 
 class CartItemSerializer(BaseModelSerializer):
@@ -86,7 +78,7 @@ class CartItemCreateSerializer(BaseModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return services.add_to_cart(
+        return CartItem.objects.add(
             user=validated_data['user'],
             product=validated_data['product'],
             quantity=validated_data['quantity'],
