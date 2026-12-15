@@ -1,3 +1,5 @@
+import re
+
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
@@ -10,9 +12,25 @@ from core.serializers import BaseModelSerializer
 from users import services
 from users.models import User
 
+PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
+
+
+class StrictPhoneNumberField(PhoneNumberField):
+    default_error_messages = {
+        'invalid_characters': (
+            'Enter the number as + and the country code followed by digits, '
+            'e.g. +14155550123.'
+        ),
+    }
+
+    def to_internal_value(self, data):
+        if not PHONE_NUMBER_INPUT.fullmatch(str(data).strip()):
+            self.fail('invalid_characters')
+        return super().to_internal_value(data)
+
 
 class SignupSerializer(BaseModelSerializer):
-    phone_number = PhoneNumberField()
+    phone_number = StrictPhoneNumberField()
     password = serializers.CharField(
         write_only=True, style={'input_type': 'password'}
     )
@@ -64,7 +82,7 @@ class SignupSerializer(BaseModelSerializer):
 
 
 class PhoneNumberSerializer(serializers.Serializer):
-    phone_number = PhoneNumberField()
+    phone_number = StrictPhoneNumberField()
 
 
 class LoginSerializer(PhoneNumberSerializer):

@@ -16,19 +16,19 @@ def hand_written_suffixes():
             yield path.relative_to(BACKEND_ROOT), int(match.group(1))
 
 
-def test_factory_numbers_start_above_the_hand_written_range():
-    UserFactory.reset_sequence(0)
+class TestPhoneNumberRanges:
+    def test_factory_numbers_start_above_the_hand_written_range(self):
+        UserFactory.reset_sequence(0)
 
-    first = UserFactory.build()
+        first = UserFactory.build()
 
-    assert str(first.phone_number) == f'+1415555{FACTORY_RANGE_START}'
+        assert str(first.phone_number) == f'+1415555{FACTORY_RANGE_START}'
 
+    def test_hand_written_numbers_stay_below_the_factory_range(self):
+        clashing = [
+            (str(path), suffix)
+            for path, suffix in hand_written_suffixes()
+            if suffix >= FACTORY_RANGE_START
+        ]
 
-def test_hand_written_numbers_stay_below_the_factory_range():
-    clashing = [
-        (str(path), suffix)
-        for path, suffix in hand_written_suffixes()
-        if suffix >= FACTORY_RANGE_START
-    ]
-
-    assert clashing == []
+        assert clashing == []
