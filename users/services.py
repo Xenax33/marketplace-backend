@@ -1,6 +1,6 @@
 from django.utils import timezone
 
-from users.models import Address
+from users.models import Address, User
 
 
 def unset_default_addresses(user_id, exclude_pk=None):

@@ -73,6 +73,34 @@ class TestMyProfile:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'reserved' in str(response.data['username'])
 
+    @pytest.mark.parametrize(
+        ('field', 'value'),
+        [
+            ('username', 'new user'),
+            ('username', 'a' * 151),
+            ('first_name', 'a' * 151),
+            ('last_name', 'a' * 151),
+            ('email', 'not-an-email'),
+        ],
+    )
+    def test_rejects_invalid_values(self, auth_client, user, field, value):
+        response = auth_client.patch(MY_PROFILE_URL, {field: value})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {field}
+        user.refresh_from_db()
+        assert getattr(user, field) != value
+
+    def test_ignores_read_only_date_joined(self, auth_client, user):
+        original = user.date_joined
+
+        auth_client.patch(
+            MY_PROFILE_URL, {'date_joined': '2000-01-01T00:00:00Z'}
+        )
+
+        user.refresh_from_db()
+        assert user.date_joined == original
+
     def test_uploads_avatar_to_cloudinary(
         self, auth_client, user, make_image, fake_cloudinary_upload
     ):

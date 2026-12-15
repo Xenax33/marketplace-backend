@@ -17,20 +17,6 @@ from users.managers import INVALID_OTP_MESSAGE
 from users.models import OTP, Address, User
 
 RESERVED_USERNAMES = {'me'}
-
-
-def ensure_username_available(username, **exclude):
-    if username.lower() in RESERVED_USERNAMES:
-        raise serializers.ValidationError('This username is reserved.')
-    username_taken = (
-        User.all_objects.filter(username__iexact=username)
-        .exclude(**exclude)
-        .exists()
-    )
-    if username_taken:
-        raise serializers.ValidationError('This username is already taken.')
-
-
 PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
 
 
@@ -46,6 +32,18 @@ class StrictPhoneNumberField(PhoneNumberField):
         if not PHONE_NUMBER_INPUT.fullmatch(str(data).strip()):
             self.fail('invalid_characters')
         return super().to_internal_value(data)
+
+
+def ensure_username_available(username, **exclude):
+    if username.lower() in RESERVED_USERNAMES:
+        raise serializers.ValidationError('This username is reserved.')
+    username_taken = (
+        User.all_objects.filter(username__iexact=username)
+        .exclude(**exclude)
+        .exists()
+    )
+    if username_taken:
+        raise serializers.ValidationError('This username is already taken.')
 
 
 class SignupSerializer(BaseModelSerializer):
@@ -217,7 +215,7 @@ class PublicProfileSerializer(BaseModelSerializer):
 
 
 class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
-    phone_number = PhoneNumberField()
+    phone_number = StrictPhoneNumberField()
 
     class Meta:
         model = Address
