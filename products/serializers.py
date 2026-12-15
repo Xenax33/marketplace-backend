@@ -3,7 +3,8 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from core.serializers import BaseModelSerializer, CloudinaryImageField
+from core.serializers import BaseModelSerializer
+from core.validators import validate_image
 from products.models import Category, Product, ProductImage
 from users.models import User
 from users.serializers import PublicProfileSerializer
@@ -22,7 +23,7 @@ class CategorySerializer(BaseModelSerializer):
 
 
 class ProductSellerSerializer(BaseModelSerializer):
-    avatar = CloudinaryImageField(read_only=True)
+    avatar = serializers.ImageField(read_only=True)
 
     class Meta:
         model = User
@@ -30,7 +31,7 @@ class ProductSellerSerializer(BaseModelSerializer):
 
 
 class ProductImageSerializer(BaseModelSerializer):
-    image = CloudinaryImageField()
+    image = serializers.ImageField(validators=[validate_image])
 
     class Meta:
         model = ProductImage
@@ -59,7 +60,7 @@ class ProductImageSerializer(BaseModelSerializer):
 
 
 class ProductImagePositionSerializer(ProductImageSerializer):
-    image = CloudinaryImageField(read_only=True)
+    image = serializers.ImageField(read_only=True)
 
     class Meta(ProductImageSerializer.Meta):
         extra_kwargs = {'position': {'min_value': 0}}
@@ -88,7 +89,9 @@ class ProductListSerializer(BaseModelSerializer):
     @extend_schema_field(OpenApiTypes.URI)
     def get_cover_image(self, product):
         images = product.ordered_images
-        return images[0].image.url if images else None
+        if not images:
+            return None
+        return self.context['request'].build_absolute_uri(images[0].image.url)
 
 
 class ProductDetailSerializer(ProductListSerializer):
