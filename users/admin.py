@@ -2,14 +2,11 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
 from core.admin import SoftDeleteAdminMixin
-from users.forms import UserChangeAdminForm, UserCreationAdminForm
 from users.models import User
 
 
 @admin.register(User)
 class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
-    form = UserChangeAdminForm
-    add_form = UserCreationAdminForm
     list_display = (
         'username',
         'phone_number',

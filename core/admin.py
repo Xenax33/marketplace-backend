@@ -1,21 +1,6 @@
 from django.contrib import admin, messages
 
 
-class DeletedListFilter(admin.SimpleListFilter):
-    title = 'deleted'
-    parameter_name = 'deleted'
-
-    def lookups(self, request, model_admin):
-        return (('no', 'No'), ('yes', 'Yes'))
-
-    def queryset(self, request, queryset):
-        if self.value() == 'no':
-            return queryset.alive()
-        if self.value() == 'yes':
-            return queryset.deleted()
-        return queryset
-
-
 class SoftDeleteAdminMixin:
     actions = ('restore_selected',)
 
@@ -27,7 +12,7 @@ class SoftDeleteAdminMixin:
         return queryset
 
     def get_list_filter(self, request):
-        return (*super().get_list_filter(request), DeletedListFilter)
+        return (*super().get_list_filter(request), 'deleted_at')
 
     def get_deleted_objects(self, objs, request):
         # Django's collector simulates a real cascade and is blocked by

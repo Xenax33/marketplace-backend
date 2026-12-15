@@ -1,6 +1,6 @@
 from django.contrib.auth.base_user import BaseUserManager
 
-from core.models import SoftDeleteManager
+from core.managers import SoftDeleteManager
 
 
 class UserManager(SoftDeleteManager, BaseUserManager):
