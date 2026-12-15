@@ -79,8 +79,6 @@ if DEV_TOOLS_ENABLED:
 
 
 def silk_intercepts(request):
-    # Silk adds an EXPLAIN query per query, which would inflate the
-    # Debug Toolbar's counts on HTML pages, so it only profiles the API.
     return request.path.startswith('/api/')
 
 
@@ -134,7 +132,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 PHONENUMBER_DB_FORMAT = 'E164'
 
 CLOUDINARY_URL = env('CLOUDINARY_URL')
-# The SDK reads its config on import, before .env was loaded, so reload it.
 cloudinary.reset_config()
 cloudinary.config(secure=True)
 
