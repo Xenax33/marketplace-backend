@@ -24,7 +24,9 @@ THIRD_PARTY_APPS = [
     'drf_spectacular',
     'rest_framework',
 ]
-CUSTOM_APPS = []
+CUSTOM_APPS = [
+    'core',
+]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
 
 MIDDLEWARE = [
