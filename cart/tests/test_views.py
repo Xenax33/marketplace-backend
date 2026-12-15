@@ -113,11 +113,56 @@ class TestAddToCart:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'product' in response.data
 
-    def test_rejects_zero_quantity(self, auth_client):
-        response = add(auth_client, ProductFactory(), 0)
+    @pytest.mark.parametrize('quantity', [0, -1, 'abc'])
+    def test_rejects_invalid_quantity(self, auth_client, quantity):
+        response = add(auth_client, ProductFactory(), quantity)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'quantity' in response.data
+        assert set(response.data) == {'quantity'}
+        assert not CartItem.objects.exists()
+
+    def test_accepts_exactly_the_available_stock(self, auth_client, user):
+        response = add(auth_client, ProductFactory(quantity=3), 3)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert CartItem.objects.get(user=user).quantity == 3
+
+    @pytest.mark.parametrize('product_id', [999999, 'abc', ''])
+    def test_rejects_invalid_product(self, auth_client, product_id):
+        response = auth_client.post(ADD_URL, {'product': product_id})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'product'}
+
+    def test_requires_product(self, auth_client):
+        response = auth_client.post(ADD_URL, {'quantity': 1})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'product'}
+
+    @pytest.mark.parametrize(
+        'make_unavailable',
+        [
+            lambda product: product.seller.soft_delete(),
+            lambda product: product.category.soft_delete(),
+        ],
+    )
+    def test_rejects_product_of_hidden_seller_or_category(
+        self, auth_client, make_unavailable
+    ):
+        product = ProductFactory()
+        make_unavailable(product)
+
+        response = add(auth_client, product)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'product' in response.data
+
+    def test_requires_authentication(self, api_client):
+        response = add(api_client, ProductFactory())
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert not CartItem.objects.exists()
 
     def test_readding_after_removal_creates_new_item(self, auth_client, user):
         product = ProductFactory(quantity=5)
@@ -178,3 +223,37 @@ class TestUpdateCartItem:
         item.refresh_from_db()
         assert item.quantity == 1
         assert not item.is_deleted
+
+    @pytest.mark.parametrize('quantity', [0, -1, 'abc'])
+    def test_rejects_invalid_quantity(self, auth_client, user, quantity):
+        item = CartItemFactory(user=user, quantity=1)
+
+        response = auth_client.patch(item_url(item), {'quantity': quantity})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        item.refresh_from_db()
+        assert item.quantity == 1
+
+    def test_accepts_exactly_the_available_stock(self, auth_client, user):
+        item = CartItemFactory(user=user, product=ProductFactory(quantity=4))
+
+        response = auth_client.patch(item_url(item), {'quantity': 4})
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_removed_item_returns_404(self, auth_client, user):
+        item = CartItemFactory(user=user)
+        item.delete()
+
+        response = auth_client.patch(item_url(item), {'quantity': 2})
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_requires_authentication(self, api_client):
+        item = CartItemFactory(quantity=1)
+
+        response = api_client.patch(item_url(item), {'quantity': 2})
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        item.refresh_from_db()
+        assert item.quantity == 1
