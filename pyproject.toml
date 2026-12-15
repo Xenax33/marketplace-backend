@@ -8,6 +8,7 @@ dependencies = [
     "django>=5.2,<5.3",
     "django-cors-headers>=4.9.0",
     "django-environ>=0.14.0",
+    "django-phonenumber-field[phonenumbers]>=9.0.0",
     "djangorestframework>=3.18.3",
     "djangorestframework-stubs>=3.18.2",
     "drf-spectacular>=0.30.0",
@@ -30,6 +31,7 @@ python_files = ["tests.py", "test_*.py"]
 line-length = 79
 target-version = "py314"
 extend-exclude = ["**/migrations/*"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
