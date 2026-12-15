@@ -35,7 +35,9 @@ class NotificationSerializer(BaseModelSerializer):
 
     def update(self, instance, validated_data):
         instance.read_at = (
-            timezone.now() if validated_data['is_read'] else None
+            instance.read_at or timezone.now()
+            if validated_data['is_read']
+            else None
         )
         instance.save(update_fields=['read_at', 'updated_at'])
         return instance
