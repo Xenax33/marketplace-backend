@@ -56,6 +56,25 @@ class TestNotificationList:
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_invalid_read_filter_returns_400(self, auth_client):
+        response = auth_client.get(LIST_URL, {'is_read': 'maybe'})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'is_read'}
+
+    def test_hides_soft_deleted_notifications(self, auth_client, user):
+        kept = NotificationFactory(recipient=user)
+        NotificationFactory(recipient=user).soft_delete()
+
+        response = auth_client.get(LIST_URL)
+
+        assert result_ids(response) == [kept.pk]
+
+    def test_empty_list_when_no_notifications(self, auth_client):
+        response = auth_client.get(LIST_URL)
+
+        assert response.data['count'] == 0
+
 
 class TestUnreadCount:
     def test_counts_only_my_unread(self, auth_client, user):
@@ -70,6 +89,25 @@ class TestUnreadCount:
     def test_uses_one_query(self, auth_client, django_assert_num_queries):
         with django_assert_num_queries(1):
             auth_client.get(UNREAD_COUNT_URL)
+
+    def test_is_zero_when_everything_is_read(self, auth_client, user):
+        NotificationFactory(recipient=user, read_at=timezone.now())
+
+        response = auth_client.get(UNREAD_COUNT_URL)
+
+        assert response.data == {'unread_count': 0}
+
+    def test_ignores_soft_deleted_notifications(self, auth_client, user):
+        NotificationFactory(recipient=user).soft_delete()
+
+        response = auth_client.get(UNREAD_COUNT_URL)
+
+        assert response.data == {'unread_count': 0}
+
+    def test_requires_authentication(self, api_client):
+        response = api_client.get(UNREAD_COUNT_URL)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 class TestMarkRead:
@@ -139,8 +177,65 @@ class TestMarkRead:
         other.refresh_from_db()
         assert other.read_at is None
 
+    @pytest.mark.parametrize('value', ['maybe', None, ''])
+    def test_rejects_invalid_is_read(self, auth_client, user, value):
+        notification = NotificationFactory(recipient=user)
 
-def test_str():
-    notification = NotificationFactory()
+        response = auth_client.patch(
+            detail_url(notification), {'is_read': value}, format='json'
+        )
 
-    assert str(notification) == f'New order for {notification.recipient_id}'
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        notification.refresh_from_db()
+        assert notification.read_at is None
+
+    def test_marking_read_twice_keeps_first_read_time(self, auth_client, user):
+        notification = NotificationFactory(recipient=user)
+        auth_client.patch(
+            detail_url(notification), {'is_read': True}, format='json'
+        )
+        notification.refresh_from_db()
+        first_read_at = notification.read_at
+
+        auth_client.patch(
+            detail_url(notification), {'is_read': True}, format='json'
+        )
+
+        notification.refresh_from_db()
+        assert notification.read_at == first_read_at
+
+    def test_put_is_not_allowed(self, auth_client, user):
+        notification = NotificationFactory(recipient=user)
+
+        response = auth_client.put(
+            detail_url(notification), {'is_read': True}, format='json'
+        )
+
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+    def test_mark_all_read_with_nothing_unread_returns_zero(
+        self, auth_client, user
+    ):
+        NotificationFactory(recipient=user, read_at=timezone.now())
+
+        response = auth_client.post(MARK_ALL_READ_URL)
+
+        assert response.data == {'marked_read': 0}
+
+    def test_mark_all_read_requires_authentication(self, api_client):
+        notification = NotificationFactory()
+
+        response = api_client.post(MARK_ALL_READ_URL)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        notification.refresh_from_db()
+        assert notification.read_at is None
+
+
+class TestNotificationStr:
+    def test_str(self):
+        notification = NotificationFactory()
+
+        assert str(notification) == (
+            f'New order for {notification.recipient_id}'
+        )

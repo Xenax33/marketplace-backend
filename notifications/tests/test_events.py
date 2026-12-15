@@ -110,3 +110,36 @@ class TestStatusChangeNotifications:
             )
 
         assert not Notification.objects.exists()
+
+    def test_delivery_notifies_the_buyer(self):
+        order = OrderFactory(status=Order.Status.DISPATCHED)
+        PaymentFactory(order=order)
+
+        services.change_status(
+            order.pk,
+            Order.Status.DELIVERED,
+            order.seller,
+            Order.SELLER_TRANSITIONS,
+        )
+
+        notification = Notification.objects.get()
+        assert notification.recipient == order.buyer
+        assert notification.order == order
+        assert notification.message == f'Your order #{order.pk} was delivered.'
+
+    def test_seller_cancel_notifies_the_buyer_not_the_seller(self):
+        order = OrderFactory()
+        PaymentFactory(order=order)
+
+        services.change_status(
+            order.pk,
+            Order.Status.CANCELLED,
+            order.seller,
+            Order.SELLER_TRANSITIONS,
+        )
+
+        notification = Notification.objects.get()
+        assert notification.recipient == order.buyer
+        assert notification.notification_type == (
+            Notification.Type.ORDER_STATUS_CHANGED
+        )
