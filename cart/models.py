@@ -1,8 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from cart.managers import CartItemQuerySet
-from core.managers import SoftDeleteManager
+from cart.managers import CartItemManager, CartItemQuerySet
 from core.models import BaseModel
 from products.models import Product
 
@@ -23,7 +22,7 @@ class CartItem(BaseModel):
     )
     quantity = models.IntegerField(default=1)
 
-    objects = SoftDeleteManager.from_queryset(CartItemQuerySet)()
+    objects = CartItemManager()
     all_objects = models.Manager.from_queryset(CartItemQuerySet)()
 
     def __str__(self):

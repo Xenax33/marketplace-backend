@@ -4,20 +4,20 @@ from rest_framework.generics import (
     RetrieveUpdateDestroyAPIView,
 )
 
+from cart.cart import Cart
 from cart.models import CartItem
 from cart.serializers import (
     CartItemCreateSerializer,
     CartItemSerializer,
     CartSerializer,
 )
-from cart.services import get_cart
 
 
 class CartRetrieveAPIView(RetrieveAPIView):
     serializer_class = CartSerializer
 
     def get_object(self):
-        return get_cart(self.request.user)
+        return Cart.for_user(self.request.user)
 
 
 class CartItemCreateAPIView(CreateAPIView):
