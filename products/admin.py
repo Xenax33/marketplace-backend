@@ -1,13 +1,11 @@
 from django.contrib import admin
 
 from core.admin import SoftDeleteAdminMixin
-from products.forms import CategoryAdminForm
 from products.models import Category, Product, ProductImage
 
 
 @admin.register(Category)
 class CategoryAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
-    form = CategoryAdminForm
     list_display = ('name', 'slug', 'created_at', 'is_deleted')
     search_fields = ('name', 'slug')
     prepopulated_fields = {'slug': ('name',)}
