@@ -1,3 +1,5 @@
+import re
+
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
@@ -15,6 +17,26 @@ from users.managers import INVALID_OTP_MESSAGE
 from users.models import OTP, Address, User
 
 RESERVED_USERNAMES = {'me'}
+PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
+
+
+class StrictPhoneNumberField(PhoneNumberField):
+    default_error_messages = {
+        'invalid_characters': (
+            'Enter the number as + and the country code followed by digits, '
+            'e.g. +14155550123.'
+        ),
+    }
+
+    def to_internal_value(self, data):
+        if not PHONE_NUMBER_INPUT.fullmatch(str(data).strip()):
+            self.fail('invalid_characters')
+        return super().to_internal_value(data)
+
+
+class NormalizedEmailField(serializers.EmailField):
+    def to_internal_value(self, data):
+        return super().to_internal_value(data).lower()
 
 
 def ensure_username_available(username, **exclude):
@@ -27,12 +49,6 @@ def ensure_username_available(username, **exclude):
     )
     if username_taken:
         raise serializers.ValidationError('This username is already taken.')
-
-
-
-class NormalizedEmailField(serializers.EmailField):
-    def to_internal_value(self, data):
-        return super().to_internal_value(data).lower()
 
 
 class SignupSerializer(BaseModelSerializer):
@@ -201,7 +217,7 @@ class PublicProfileSerializer(BaseModelSerializer):
 
 
 class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
-    phone_number = PhoneNumberField()
+    phone_number = StrictPhoneNumberField()
 
     class Meta:
         model = Address
