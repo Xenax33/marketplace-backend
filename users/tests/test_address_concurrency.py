@@ -1,16 +1,16 @@
 import threading
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import connection
 
 from users.models import Address
-from users.serializers import AddressSerializer
-from users.tests.factories import AddressFactory, UserFactory
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-PARALLEL_REQUESTS = 4
-PAYLOAD = {
+PARALLEL_REQUESTS = 8
+ADDRESS_FIELDS = {
     'full_name': 'Saad Akbar',
     'phone_number': '+923001234567',
     'line1': '12 Mall Road',
@@ -19,52 +19,31 @@ PAYLOAD = {
 }
 
 
-def run_in_parallel(*jobs):
-    barrier = threading.Barrier(len(jobs))
-
-    def run(job):
-        try:
-            barrier.wait()
-            job()
-        finally:
-            connection.close()
-
-    threads = [threading.Thread(target=run, args=(job,)) for job in jobs]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-
-def save_address(user, data, instance=None):
-    serializer = AddressSerializer(instance, data=data, partial=bool(instance))
-    serializer.is_valid(raise_exception=True)
-    serializer.save(user=user)
-
-
-class TestAddressConcurrency:
-    def test_parallel_first_addresses_get_one_default(self):
+class TestAddressCreateConcurrency:
+    def test_parallel_creates_store_only_one_address(self):
         user = UserFactory()
+        barrier = threading.Barrier(PARALLEL_REQUESTS)
+        outcomes = []
 
-        run_in_parallel(
-            *[lambda: save_address(user, PAYLOAD)] * PARALLEL_REQUESTS
-        )
+        def create_address():
+            try:
+                barrier.wait()
+                Address.objects.create_for_user(user, **ADDRESS_FIELDS)
+                outcomes.append('created')
+            except ValidationError:
+                outcomes.append('rejected')
+            finally:
+                connection.close()
 
-        addresses = Address.objects.filter(user=user)
-        assert addresses.count() == PARALLEL_REQUESTS
-        assert addresses.filter(is_default=True).count() == 1
+        threads = [
+            threading.Thread(target=create_address)
+            for _ in range(PARALLEL_REQUESTS)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
-    def test_parallel_make_default_requests_leave_one_default(self):
-        user = UserFactory()
-        addresses = AddressFactory.create_batch(PARALLEL_REQUESTS, user=user)
-
-        run_in_parallel(
-            *[
-                lambda address=address: save_address(
-                    user, {'is_default': True}, instance=address
-                )
-                for address in addresses
-            ]
-        )
-
-        assert Address.objects.filter(user=user, is_default=True).count() == 1
+        assert outcomes.count('created') == 1
+        assert outcomes.count('rejected') == PARALLEL_REQUESTS - 1
+        assert Address.objects.filter(user=user).count() == 1

@@ -1,4 +1,5 @@
 import re
+from copy import copy
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
@@ -11,12 +12,11 @@ from phonenumber_field.serializerfields import PhoneNumberField
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from core.serializers import BaseModelSerializer, CloudinaryImageField
-from users import services
+from core.serializers import BaseModelSerializer
+from core.validators import validate_image
 from users.managers import INVALID_OTP_MESSAGE
 from users.models import OTP, Address, User
 
-RESERVED_USERNAMES = {'me'}
 PHONE_NUMBER_INPUT = re.compile(r'\+[\d\s().\-/]+')
 
 
@@ -37,18 +37,6 @@ class StrictPhoneNumberField(PhoneNumberField):
 class NormalizedEmailField(serializers.EmailField):
     def to_internal_value(self, data):
         return super().to_internal_value(data).lower()
-
-
-def ensure_username_available(username, **exclude):
-    if username.lower() in RESERVED_USERNAMES:
-        raise serializers.ValidationError('This username is reserved.')
-    username_taken = (
-        User.all_objects.filter(username__iexact=username)
-        .exclude(**exclude)
-        .exists()
-    )
-    if username_taken:
-        raise serializers.ValidationError('This username is already taken.')
 
 
 class SignupSerializer(BaseModelSerializer):
@@ -81,6 +69,7 @@ class SignupSerializer(BaseModelSerializer):
             email=attrs['email']
         )
         user.username = attrs['username']
+        user.clean()
         user.validate_unique(exclude={'email'})
         try:
             validate_password(attrs['password'], user=user)
@@ -175,8 +164,10 @@ class DetailSerializer(serializers.Serializer):
     detail = serializers.CharField(read_only=True)
 
 
-class MyProfileSerializer(BaseModelSerializer):
-    avatar = CloudinaryImageField(required=False, allow_null=True)
+class MeSerializer(BaseModelSerializer):
+    avatar = serializers.ImageField(
+        required=False, allow_null=True, validators=[validate_image]
+    )
 
     class Meta:
         model = User
@@ -195,13 +186,17 @@ class MyProfileSerializer(BaseModelSerializer):
             'username': {'validators': [UnicodeUsernameValidator()]},
         }
 
-    def validate_username(self, value):
-        ensure_username_available(value, pk=self.instance.pk)
-        return value
+    def validate(self, attrs):
+        if 'username' in attrs:
+            user = copy(self.instance)
+            user.username = attrs['username']
+            user.clean()
+            user.validate_unique(exclude={'phone_number'})
+        return attrs
 
 
 class PublicProfileSerializer(BaseModelSerializer):
-    avatar = CloudinaryImageField(read_only=True)
+    avatar = serializers.ImageField(read_only=True)
 
     class Meta:
         model = User
@@ -222,7 +217,6 @@ class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
     class Meta:
         model = Address
         fields = (
-            'id',
             'full_name',
             'phone_number',
             'line1',
@@ -231,24 +225,7 @@ class AddressSerializer(CountryFieldMixin, BaseModelSerializer):
             'state',
             'postal_code',
             'country',
-            'is_default',
         )
 
     def create(self, validated_data):
-        user = validated_data['user']
-        with transaction.atomic():
-            services.lock_address_changes(user.pk)
-            if not user.addresses.exists():
-                validated_data['is_default'] = True
-            if validated_data.get('is_default'):
-                services.unset_default_addresses(user.pk)
-            return super().create(validated_data)
-
-    def update(self, instance, validated_data):
-        with transaction.atomic():
-            services.lock_address_changes(instance.user_id)
-            if validated_data.get('is_default'):
-                services.unset_default_addresses(
-                    instance.user_id, exclude_pk=instance.pk
-                )
-            return super().update(instance, validated_data)
+        return Address.objects.create_for_user(**validated_data)

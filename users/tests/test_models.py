@@ -23,6 +23,37 @@ class TestUserStr:
         assert str(user) == user.username
 
 
+class TestUserClean:
+    @pytest.mark.parametrize('username', ['me', 'Me', 'ME'])
+    def test_rejects_reserved_usernames(self, username):
+        user = User(phone_number='+14155550178', username=username)
+
+        with pytest.raises(ValidationError, match='reserved') as error:
+            user.clean()
+
+        assert error.value.message_dict == {
+            'username': ['This username is reserved.']
+        }
+
+    @pytest.mark.parametrize('username', ['meow', 'mee', 'saad'])
+    def test_accepts_other_usernames(self, username):
+        User(phone_number='+14155550178', username=username).clean()
+
+    @pytest.mark.parametrize(
+        ('raw', 'stored'),
+        [
+            ('Saad@Example.COM', 'saad@example.com'),
+            ('saad@example.com', 'saad@example.com'),
+        ],
+    )
+    def test_lowercases_the_email(self, raw, stored):
+        user = User(email=raw, username='saad')
+
+        user.clean()
+
+        assert user.email == stored
+
+
 class TestUserValidateUnique:
     def test_rejects_email_of_deleted_user(self, deleted_user):
         candidate = User(email=deleted_user.email, username='fresh')
@@ -81,22 +112,6 @@ class TestUserValidateUnique:
         )
 
         candidate.validate_unique()
-
-
-class TestUserClean:
-    @pytest.mark.parametrize(
-        ('raw', 'stored'),
-        [
-            ('Saad@Example.COM', 'saad@example.com'),
-            ('saad@example.com', 'saad@example.com'),
-        ],
-    )
-    def test_lowercases_the_email(self, raw, stored):
-        user = User(email=raw, username='saad')
-
-        user.clean()
-
-        assert user.email == stored
 
 
 class TestUserEmail:
