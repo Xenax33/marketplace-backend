@@ -3,7 +3,9 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from core.managers import SoftDeleteManager
 from core.models import BaseModel
+from listings.managers import ListingQuerySet
 
 
 class Category(BaseModel):
@@ -59,6 +61,9 @@ class Listing(BaseModel):
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.ACTIVE
     )
+
+    objects = SoftDeleteManager.from_queryset(ListingQuerySet)()
+    all_objects = models.Manager.from_queryset(ListingQuerySet)()
 
     soft_delete_cascade = ('images',)
 
