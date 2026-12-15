@@ -129,6 +129,32 @@ class TestProductQuantity:
         assert set(error.value.message_dict) == {'quantity'}
 
 
+class TestAddStock:
+    def test_increases_quantity(self):
+        product = ProductFactory(quantity=2)
+
+        product.add_stock(3)
+
+        product.refresh_from_db()
+        assert product.quantity == 5
+
+    def test_restocking_a_sold_out_product_reactivates_it(self):
+        product = ProductFactory(quantity=0, status=Product.Status.SOLD_OUT)
+
+        product.add_stock(1)
+
+        product.refresh_from_db()
+        assert product.status == ACTIVE
+
+    def test_hidden_product_stays_hidden(self):
+        product = ProductFactory(quantity=0, status=HIDDEN)
+
+        product.add_stock(2)
+
+        product.refresh_from_db()
+        assert product.status == HIDDEN
+
+
 class TestRemoveStock:
     def test_reduces_quantity(self):
         product = ProductFactory(quantity=5)

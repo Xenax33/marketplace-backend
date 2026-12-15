@@ -76,6 +76,10 @@ class Product(BaseModel):
             kwargs['update_fields'] = {*update_fields, 'status'}
         super().save(*args, **kwargs)
 
+    def add_stock(self, quantity):
+        self.quantity += quantity
+        self.save(update_fields=['quantity', 'updated_at'])
+
     def remove_stock(self, quantity):
         self.quantity -= quantity
         self.save(update_fields=['quantity', 'updated_at'])
