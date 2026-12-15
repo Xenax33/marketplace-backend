@@ -149,3 +149,13 @@ class TestProductImageAdmin:
         queries_with_six = count_queries(admin_client, url)
 
         assert queries_with_six == queries_with_one
+
+    def test_list_shows_soft_deleted_images(self, admin_client):
+        image = ProductImageFactory()
+        image.soft_delete()
+
+        response = admin_client.get(
+            reverse('admin:products_productimage_changelist')
+        )
+
+        assert image in response.context['cl'].result_list
