@@ -44,6 +44,26 @@ class TestCart:
         assert cart_item['product']['id'] == item.product_id
         assert response.data['item_count'] == 2
 
+    def test_cover_image_is_an_absolute_url(self, auth_client, user):
+        item = CartItemFactory(user=user)
+        cover = ProductImageFactory(product=item.product, position=0)
+        ProductImageFactory(product=item.product, position=1)
+
+        response = auth_client.get(CART_URL)
+
+        cart_product = response.data['sellers'][0]['items'][0]['product']
+        assert cart_product['cover_image'] == (
+            f'http://testserver{cover.image.url}'
+        )
+
+    def test_cover_image_is_null_without_images(self, auth_client, user):
+        CartItemFactory(user=user)
+
+        response = auth_client.get(CART_URL)
+
+        cart_product = response.data['sellers'][0]['items'][0]['product']
+        assert cart_product['cover_image'] is None
+
     def test_query_count_does_not_grow_with_items(
         self, auth_client, user, django_assert_num_queries
     ):
