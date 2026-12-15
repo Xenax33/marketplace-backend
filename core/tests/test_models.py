@@ -3,6 +3,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from users.models import User
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -34,6 +35,12 @@ class TestSoftDelete:
 
         assert User.all_objects.get(pk=user.pk).is_deleted
 
+    def test_queryset_deleted_returns_only_soft_deleted_rows(self, user):
+        deleted_user = UserFactory()
+        deleted_user.soft_delete()
+
+        assert list(User.all_objects.deleted()) == [deleted_user]
+
 
 class TestRestore:
     def test_makes_row_visible_again(self, user):
@@ -54,5 +61,10 @@ class TestRestore:
 class TestHardDelete:
     def test_removes_row(self, user):
         user.hard_delete()
+
+        assert not User.all_objects.filter(pk=user.pk).exists()
+
+    def test_queryset_hard_delete_removes_rows(self, user):
+        User.all_objects.filter(pk=user.pk).hard_delete()
 
         assert not User.all_objects.filter(pk=user.pk).exists()

@@ -1,8 +1,9 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.utils import timezone
 
 from core.admin import SoftDeleteAdminMixin
-from users.models import User
+from users.models import OTP, User
 
 
 @admin.register(User)
@@ -10,6 +11,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
     list_display = (
         'username',
         'phone_number',
+        'phone_verified_at',
         'is_active',
         'is_staff',
         'created_at',
@@ -25,6 +27,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
     )
     ordering = ('-created_at',)
     readonly_fields = (
+        'phone_verified_at',
         'last_login',
         'date_joined',
         'created_at',
@@ -32,7 +35,17 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
         'deleted_at',
     )
     fieldsets = (
-        (None, {'fields': ('phone_number', 'username', 'password')}),
+        (
+            None,
+            {
+                'fields': (
+                    'phone_number',
+                    'phone_verified_at',
+                    'username',
+                    'password',
+                ),
+            },
+        ),
         (
             'Personal info',
             {'fields': ('first_name', 'last_name', 'email', 'bio')},
@@ -77,3 +90,38 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
             },
         ),
     )
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.phone_verified_at = timezone.now()
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(OTP)
+class OTPAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
+    list_display = (
+        'phone_number',
+        'purpose',
+        'created_at',
+        'expires_at',
+        'attempts',
+        'verified_at',
+        'is_deleted',
+    )
+    list_filter = ('purpose',)
+    search_fields = ('phone_number',)
+    ordering = ('-created_at',)
+    readonly_fields = (
+        'phone_number',
+        'purpose',
+        'code_hash',
+        'expires_at',
+        'attempts',
+        'verified_at',
+        'created_at',
+        'updated_at',
+        'deleted_at',
+    )
+
+    def has_add_permission(self, request):
+        return False

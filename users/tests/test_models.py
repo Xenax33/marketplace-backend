@@ -2,6 +2,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from users.models import User
+from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -15,6 +16,11 @@ def deleted_user():
     )
     user.soft_delete()
     return user
+
+
+class TestUserStr:
+    def test_is_username(self, user):
+        assert str(user) == user.username
 
 
 class TestUserValidateUnique:
@@ -105,3 +111,32 @@ class TestUserPhoneNumber:
             candidate.full_clean()
 
         assert set(error.value.message_dict) == {'phone_number'}
+
+
+class TestUserMarkPhoneVerified:
+    def test_sets_verified_time_and_last_login(self):
+        user = UserFactory(phone_verified_at=None, last_login=None)
+
+        user.mark_phone_verified()
+
+        user.refresh_from_db()
+        assert user.phone_verified_at is not None
+        assert user.last_login is not None
+
+
+class TestUserRecordLogin:
+    def test_updates_last_login(self, user):
+        user.record_login()
+
+        user.refresh_from_db()
+        assert user.last_login is not None
+        assert not user.is_deleted
+
+    def test_restores_soft_deleted_user(self, user):
+        user.soft_delete()
+
+        user.record_login()
+
+        user.refresh_from_db()
+        assert not user.is_deleted
+        assert user.last_login is not None
