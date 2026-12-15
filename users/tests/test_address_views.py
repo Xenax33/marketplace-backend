@@ -77,6 +77,73 @@ class TestAddressCreate:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'country' in response.data
 
+    def test_requires_authentication(self, api_client):
+        response = api_client.post(LIST_URL, PAYLOAD)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert not Address.objects.exists()
+
+    def test_requires_mandatory_fields(self, auth_client):
+        response = auth_client.post(LIST_URL, {})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {
+            'full_name',
+            'phone_number',
+            'line1',
+            'city',
+            'country',
+        }
+
+    def test_optional_fields_default_to_blank(self, auth_client):
+        response = auth_client.post(LIST_URL, PAYLOAD)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['line2'] == ''
+        assert response.data['state'] == ''
+        assert response.data['postal_code'] == ''
+
+    def test_rejects_too_long_full_name(self, auth_client):
+        response = auth_client.post(
+            LIST_URL, {**PAYLOAD, 'full_name': 'a' * 101}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'full_name'}
+
+    @pytest.mark.parametrize(
+        ('raw', 'stored'),
+        [
+            ('+92 300 1234567', '+923001234567'),
+            ('+1 (202) 555-0123', '+12025550123'),
+            ('+44 20 7946 0958', '+442079460958'),
+        ],
+    )
+    def test_normalizes_phone_number(self, auth_client, raw, stored):
+        response = auth_client.post(LIST_URL, {**PAYLOAD, 'phone_number': raw})
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['phone_number'] == stored
+
+    @pytest.mark.parametrize(
+        'raw',
+        [
+            '+92300abcdefg',
+            '+92 300 1234567 ext. 5',
+            '+92 300 1234567 #5',
+            '++923001234567',
+            '03001234567',
+            '+92300',
+            '<script>',
+        ],
+    )
+    def test_rejects_malformed_phone_number(self, auth_client, raw):
+        response = auth_client.post(LIST_URL, {**PAYLOAD, 'phone_number': raw})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'phone_number'}
+        assert not Address.objects.exists()
+
 
 class TestAddressDetail:
     def test_other_users_address_returns_404(self, auth_client):
@@ -116,3 +183,42 @@ class TestAddressDetail:
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert Address.all_objects.get(pk=address.pk).is_deleted
         assert not Address.objects.filter(pk=address.pk).exists()
+
+    def test_patch_changes_only_sent_fields(self, auth_client, user):
+        address = AddressFactory(
+            user=user, city='Lahore', line1='12 Mall Road'
+        )
+
+        response = auth_client.patch(detail_url(address), {'city': 'Karachi'})
+
+        assert response.status_code == status.HTTP_200_OK
+        address.refresh_from_db()
+        assert address.city == 'Karachi'
+        assert address.line1 == '12 Mall Road'
+
+    def test_patch_rejects_malformed_phone_number(self, auth_client, user):
+        address = AddressFactory(user=user)
+        original_phone = str(address.phone_number)
+
+        response = auth_client.patch(
+            detail_url(address), {'phone_number': '+1 202 555 0123 ext. 5'}
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        address.refresh_from_db()
+        assert str(address.phone_number) == original_phone
+
+    def test_put_is_not_allowed(self, auth_client, user):
+        address = AddressFactory(user=user)
+
+        response = auth_client.put(detail_url(address), PAYLOAD)
+
+        assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+    def test_soft_deleted_address_returns_404(self, auth_client, user):
+        address = AddressFactory(user=user)
+        address.soft_delete()
+
+        response = auth_client.get(detail_url(address))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
