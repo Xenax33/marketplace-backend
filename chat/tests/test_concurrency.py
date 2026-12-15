@@ -30,32 +30,33 @@ def run_in_parallel(job, count):
         thread.join()
 
 
-def test_parallel_chat_starts_share_one_conversation():
-    buyer = UserFactory()
-    product = ProductFactory()
+class TestChatConcurrency:
+    def test_parallel_chat_starts_share_one_conversation(self):
+        buyer = UserFactory()
+        product = ProductFactory()
 
-    run_in_parallel(
-        lambda: services.start_conversation(
-            buyer, product, 'Still available?'
-        ),
-        count=2,
-    )
+        run_in_parallel(
+            lambda: services.start_conversation(
+                buyer, product, 'Still available?'
+            ),
+            count=2,
+        )
 
-    assert (
-        Conversation.objects.filter(buyer=buyer, product=product).count() == 1
-    )
-    assert Message.objects.count() == 2
+        assert (
+            Conversation.objects.filter(buyer=buyer, product=product).count()
+            == 1
+        )
+        assert Message.objects.count() == 2
 
+    def test_parallel_messages_send_one_notification(self):
+        conversation = ConversationFactory()
 
-def test_parallel_messages_send_one_notification():
-    conversation = ConversationFactory()
+        run_in_parallel(
+            lambda: services.send_message(
+                conversation, conversation.buyer, 'Hello?'
+            ),
+            count=3,
+        )
 
-    run_in_parallel(
-        lambda: services.send_message(
-            conversation, conversation.buyer, 'Hello?'
-        ),
-        count=3,
-    )
-
-    assert conversation.messages.count() == 3
-    assert Notification.objects.count() == 1
+        assert conversation.messages.count() == 3
+        assert Notification.objects.count() == 1
