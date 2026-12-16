@@ -11,8 +11,8 @@ class TestOTPVerifySchema:
     @pytest.mark.parametrize(
         ('path', 'component'),
         [
-            ('/api/auth/signup/verify/', 'SignupVerify'),
-            ('/api/auth/login/verify/', 'LoginVerify'),
+            ('/api/users/auth/signup/verify/', 'SignupVerify'),
+            ('/api/users/auth/login/verify/', 'LoginVerify'),
         ],
     )
     def test_documents_code_in_and_token_pair_out(
@@ -31,7 +31,10 @@ class TestOTPVerifySchema:
         assert properties['access']['readOnly'] is True
 
     def test_verify_endpoints_need_no_authentication(self, schema):
-        for path in ('/api/auth/signup/verify/', '/api/auth/login/verify/'):
+        for path in (
+            '/api/users/auth/signup/verify/',
+            '/api/users/auth/login/verify/',
+        ):
             assert 'security' not in schema['paths'][path]['post']
 
     def test_no_separate_token_pair_component(self, schema):
