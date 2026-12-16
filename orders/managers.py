@@ -6,6 +6,7 @@ from django.db import models, transaction
 
 from cart.models import CartItem
 from core.managers import SoftDeleteManager, SoftDeleteQuerySet
+from notifications.models import Notification
 from orders.exceptions import CheckoutConflictError
 from payments import gateway
 from products.models import Product
@@ -150,6 +151,7 @@ class OrderManager(SoftDeleteManager.from_queryset(OrderQuerySet)):
         status_history.objects.create(
             order=order, to_status=self.model.Status.PENDING, changed_by=buyer
         )
+        Notification.objects.notify_new_order(order)
         return order
 
 
