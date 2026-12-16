@@ -16,25 +16,24 @@ DELIVERED = Order.Status.DELIVERED
 PAYLOAD = {'rating': 5, 'comment': 'Fast delivery, exactly as described.'}
 
 
-def review_url(order):
-    return reverse('order_review_create', args=[order.pk])
+class ReviewAPITest:
+    def review_url(self, order):
+        return reverse('order_review_create', args=[order.pk])
+
+    def seller_reviews_url(self, seller):
+        return reverse('seller_review_list', args=[seller.username])
+
+    def post_review(self, client, order, **overrides):
+        return client.post(
+            self.review_url(order), {**PAYLOAD, **overrides}, format='json'
+        )
 
 
-def seller_reviews_url(seller):
-    return reverse('seller_review_list', args=[seller.username])
-
-
-def post_review(client, order, **overrides):
-    return client.post(
-        review_url(order), {**PAYLOAD, **overrides}, format='json'
-    )
-
-
-class TestCreateReview:
+class TestCreateReview(ReviewAPITest):
     def test_buyer_reviews_delivered_order(self, auth_client, user):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['rating'] == 5
@@ -45,7 +44,7 @@ class TestCreateReview:
     def test_notifies_the_seller(self, auth_client, user):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        post_review(auth_client, order, rating=4)
+        self.post_review(auth_client, order, rating=4)
 
         notification = Notification.objects.get()
         assert notification.recipient == order.seller
@@ -69,7 +68,7 @@ class TestCreateReview:
     ):
         order = OrderFactory(buyer=user, status=order_status)
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'only review delivered orders' in str(response.data)
@@ -79,7 +78,7 @@ class TestCreateReview:
         order = OrderFactory(buyer=user, status=DELIVERED)
         ReviewFactory(order=order)
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'already reviewed' in str(response.data)
@@ -88,14 +87,14 @@ class TestCreateReview:
     def test_seller_cannot_review_own_sale(self, auth_client, user):
         order = OrderFactory(seller=user, status=DELIVERED)
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_stranger_gets_404(self, auth_client):
         order = OrderFactory(status=DELIVERED)
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -112,7 +111,7 @@ class TestCreateReview:
     def test_rejects_invalid_input(self, auth_client, user, field, value):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = post_review(auth_client, order, **{field: value})
+        response = self.post_review(auth_client, order, **{field: value})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert field in response.data
@@ -120,14 +119,14 @@ class TestCreateReview:
     def test_requires_authentication(self, api_client):
         order = OrderFactory(status=DELIVERED)
 
-        response = post_review(api_client, order)
+        response = self.post_review(api_client, order)
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_invalid_body_on_other_users_order_returns_404(self, auth_client):
         order = OrderFactory(status=DELIVERED)
 
-        response = post_review(auth_client, order, rating=99)
+        response = self.post_review(auth_client, order, rating=99)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -135,7 +134,7 @@ class TestCreateReview:
     def test_accepts_boundary_ratings(self, auth_client, user, rating):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = post_review(auth_client, order, rating=rating)
+        response = self.post_review(auth_client, order, rating=rating)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert Review.objects.get().rating == rating
@@ -143,7 +142,7 @@ class TestCreateReview:
     def test_accepts_comment_of_maximum_length(self, auth_client, user):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = post_review(
+        response = self.post_review(
             auth_client, order, comment='x' * MAX_COMMENT_LENGTH
         )
 
@@ -156,7 +155,7 @@ class TestCreateReview:
     def test_rejects_more_invalid_input(self, auth_client, user, field, value):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = post_review(auth_client, order, **{field: value})
+        response = self.post_review(auth_client, order, **{field: value})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {field}
@@ -165,7 +164,7 @@ class TestCreateReview:
     def test_requires_rating_and_comment(self, auth_client, user):
         order = OrderFactory(buyer=user, status=DELIVERED)
 
-        response = auth_client.post(review_url(order), {}, format='json')
+        response = auth_client.post(self.review_url(order), {}, format='json')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'rating', 'comment'}
@@ -174,7 +173,7 @@ class TestCreateReview:
         order = OrderFactory(buyer=user, status=DELIVERED)
         order.soft_delete()
 
-        response = post_review(auth_client, order)
+        response = self.post_review(auth_client, order)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
         assert not Review.objects.exists()
@@ -189,14 +188,14 @@ class TestCreateReview:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-class TestSellerReviews:
+class TestSellerReviews(ReviewAPITest):
     def test_lists_sellers_reviews_newest_first(self, api_client):
         seller = UserFactory()
         older = ReviewFactory(order__seller=seller)
         newer = ReviewFactory(order__seller=seller)
         ReviewFactory()
 
-        response = api_client.get(seller_reviews_url(seller))
+        response = api_client.get(self.seller_reviews_url(seller))
 
         assert response.status_code == status.HTTP_200_OK
         assert [r['id'] for r in response.data['results']] == [
@@ -221,10 +220,10 @@ class TestSellerReviews:
         ReviewFactory.create_batch(4, order__seller=seller)
 
         with django_assert_num_queries(3):
-            api_client.get(seller_reviews_url(seller))
+            api_client.get(self.seller_reviews_url(seller))
 
     def test_seller_without_reviews_has_empty_list(self, api_client, user):
-        response = api_client.get(seller_reviews_url(user))
+        response = api_client.get(self.seller_reviews_url(user))
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data['count'] == 0
@@ -234,12 +233,12 @@ class TestSellerReviews:
         ReviewFactory(order__seller=seller)
         seller.soft_delete()
 
-        response = api_client.get(seller_reviews_url(seller))
+        response = api_client.get(self.seller_reviews_url(seller))
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-class TestSellerRating:
+class TestSellerRating(ReviewAPITest):
     def test_public_profile_shows_average_and_count(self, api_client):
         seller = UserFactory()
         for rating in (5, 4, 4):
@@ -268,7 +267,7 @@ class TestSellerRating:
         profile = api_client.get(
             reverse('public_profile', args=[seller.username])
         )
-        reviews = api_client.get(seller_reviews_url(seller))
+        reviews = api_client.get(self.seller_reviews_url(seller))
 
         assert profile.data['rating'] == {'average': 5.0, 'count': 1}
         assert hidden.pk not in [r['id'] for r in reviews.data['results']]
@@ -295,7 +294,7 @@ class TestSellerRating:
         }
 
 
-class TestOrderDetailReview:
+class TestOrderDetailReview(ReviewAPITest):
     def test_shows_review_once_left(self, auth_client, user):
         order = OrderFactory(buyer=user, status=DELIVERED)
         PaymentFactory(order=order)
@@ -315,7 +314,7 @@ class TestOrderDetailReview:
         assert response.data['review'] is None
 
 
-class TestReviewStr:
+class TestReviewStr(ReviewAPITest):
     def test_shows_rating_and_order(self):
         review = ReviewFactory(rating=4)
 

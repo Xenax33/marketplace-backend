@@ -1,19 +1,12 @@
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.tests.helpers import count_queries
 from reviews.tests.factories import ReviewFactory
 
 pytestmark = pytest.mark.django_db
 
 REVIEW_CHANGELIST = reverse('admin:reviews_review_changelist')
-
-
-def count_queries(client, url):
-    with CaptureQueriesContext(connection) as context:
-        client.get(url)
-    return len(context.captured_queries)
 
 
 class TestReviewAdmin:
