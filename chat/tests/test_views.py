@@ -15,40 +15,38 @@ pytestmark = pytest.mark.django_db
 CONVERSATIONS_URL = reverse('conversation_list_create')
 
 
-def messages_url(conversation):
-    return reverse('message_list_create', args=[conversation.pk])
+class ChatAPITest:
+    def messages_url(self, conversation):
+        return reverse('message_list_create', args=[conversation.pk])
+
+    def read_url(self, conversation):
+        return reverse('conversation_mark_read', args=[conversation.pk])
+
+    def detail_url(self, conversation):
+        return reverse('conversation_detail', args=[conversation.pk])
+
+    def start(self, client, product, body='Is this still available?'):
+        return client.post(
+            CONVERSATIONS_URL,
+            {'product': product.pk, 'body': body},
+            format='json',
+        )
+
+    def send(self, client, conversation, body):
+        return client.post(
+            self.messages_url(conversation), {'body': body}, format='json'
+        )
+
+    def as_user(self, api_client, user):
+        api_client.force_authenticate(user=user)
+        return api_client
 
 
-def read_url(conversation):
-    return reverse('conversation_mark_read', args=[conversation.pk])
-
-
-def detail_url(conversation):
-    return reverse('conversation_detail', args=[conversation.pk])
-
-
-def start(client, product, body='Is this still available?'):
-    return client.post(
-        CONVERSATIONS_URL, {'product': product.pk, 'body': body}, format='json'
-    )
-
-
-def send(client, conversation, body):
-    return client.post(
-        messages_url(conversation), {'body': body}, format='json'
-    )
-
-
-def as_user(api_client, user):
-    api_client.force_authenticate(user=user)
-    return api_client
-
-
-class TestStartConversation:
+class TestStartConversation(ChatAPITest):
     def test_creates_conversation_with_first_message(self, auth_client, user):
         product = ProductFactory()
 
-        response = start(auth_client, product)
+        response = self.start(auth_client, product)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['product']['id'] == product.pk
@@ -66,18 +64,18 @@ class TestStartConversation:
         product = ProductFactory()
         existing = ConversationFactory(buyer=user, product=product)
 
-        response = start(auth_client, product, 'Me again')
+        response = self.start(auth_client, product, 'Me again')
 
         assert response.data['id'] == existing.pk
         assert Conversation.objects.count() == 1
 
     def test_allows_sold_out_product(self, auth_client):
-        response = start(auth_client, ProductFactory(quantity=0))
+        response = self.start(auth_client, ProductFactory(quantity=0))
 
         assert response.status_code == status.HTTP_201_CREATED
 
     def test_rejects_hidden_product(self, auth_client):
-        response = start(
+        response = self.start(
             auth_client, ProductFactory(status=Product.Status.HIDDEN)
         )
 
@@ -85,7 +83,7 @@ class TestStartConversation:
         assert 'product' in response.data
 
     def test_rejects_own_product(self, auth_client, user):
-        response = start(auth_client, ProductFactory(seller=user))
+        response = self.start(auth_client, ProductFactory(seller=user))
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'your own product' in str(response.data['product'])
@@ -94,19 +92,19 @@ class TestStartConversation:
         'body', ['', '   ', 'x' * (MAX_MESSAGE_LENGTH + 1)]
     )
     def test_rejects_invalid_body(self, auth_client, body):
-        response = start(auth_client, ProductFactory(), body)
+        response = self.start(auth_client, ProductFactory(), body)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'body' in response.data
         assert not Conversation.objects.exists()
 
     def test_trims_whitespace(self, auth_client):
-        start(auth_client, ProductFactory(), '  hello  ')
+        self.start(auth_client, ProductFactory(), '  hello  ')
 
         assert Message.objects.get().body == 'hello'
 
     def test_accepts_body_of_maximum_length(self, auth_client):
-        response = start(
+        response = self.start(
             auth_client, ProductFactory(), 'x' * MAX_MESSAGE_LENGTH
         )
 
@@ -128,7 +126,7 @@ class TestStartConversation:
         product = ProductFactory()
         product.delete()
 
-        response = start(auth_client, product)
+        response = self.start(auth_client, product)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'product' in response.data
@@ -137,7 +135,7 @@ class TestStartConversation:
         product = ProductFactory()
         product.seller.soft_delete()
 
-        response = start(auth_client, product)
+        response = self.start(auth_client, product)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'product' in response.data
@@ -149,13 +147,13 @@ class TestStartConversation:
         assert set(response.data) == {'product', 'body'}
 
     def test_requires_authentication(self, api_client):
-        response = start(api_client, ProductFactory())
+        response = self.start(api_client, ProductFactory())
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         assert not Conversation.objects.exists()
 
 
-class TestInbox:
+class TestInbox(ChatAPITest):
     def test_shows_conversations_as_buyer_and_seller(self, auth_client, user):
         as_buyer = ConversationFactory(buyer=user)
         MessageFactory(conversation=as_buyer)
@@ -218,17 +216,17 @@ class TestInbox:
         MessageFactory(conversation=mine)
         stranger = ConversationFactory()
 
-        assert auth_client.get(detail_url(mine)).status_code == 200
-        assert auth_client.get(detail_url(stranger)).status_code == 404
+        assert auth_client.get(self.detail_url(mine)).status_code == 200
+        assert auth_client.get(self.detail_url(stranger)).status_code == 404
 
 
-class TestMessages:
+class TestMessages(ChatAPITest):
     def test_lists_newest_first(self, auth_client, user):
         conversation = ConversationFactory(buyer=user)
         first = MessageFactory(conversation=conversation)
         second = MessageFactory(conversation=conversation)
 
-        response = auth_client.get(messages_url(conversation))
+        response = auth_client.get(self.messages_url(conversation))
 
         assert [m['id'] for m in response.data['results']] == [
             second.pk,
@@ -241,7 +239,7 @@ class TestMessages:
         new = MessageFactory(conversation=conversation)
 
         response = auth_client.get(
-            messages_url(conversation), {'after': seen.pk}
+            self.messages_url(conversation), {'after': seen.pk}
         )
 
         assert [m['id'] for m in response.data['results']] == [new.pk]
@@ -250,7 +248,7 @@ class TestMessages:
         conversation = ConversationFactory(buyer=user)
 
         response = auth_client.get(
-            messages_url(conversation), {'after': 'latest'}
+            self.messages_url(conversation), {'after': 'latest'}
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -262,7 +260,7 @@ class TestMessages:
     def test_rejects_invalid_body(self, auth_client, user, body):
         conversation = ConversationFactory(buyer=user)
 
-        response = send(auth_client, conversation, body)
+        response = self.send(auth_client, conversation, body)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'body'}
@@ -271,7 +269,9 @@ class TestMessages:
     def test_accepts_body_of_maximum_length(self, auth_client, user):
         conversation = ConversationFactory(buyer=user)
 
-        response = send(auth_client, conversation, 'x' * MAX_MESSAGE_LENGTH)
+        response = self.send(
+            auth_client, conversation, 'x' * MAX_MESSAGE_LENGTH
+        )
 
         assert response.status_code == status.HTTP_201_CREATED
 
@@ -286,8 +286,8 @@ class TestMessages:
         conversation = ConversationFactory()
 
         responses = [
-            api_client.get(messages_url(conversation)),
-            send(api_client, conversation, 'Hi'),
+            api_client.get(self.messages_url(conversation)),
+            self.send(api_client, conversation, 'Hi'),
         ]
 
         assert all(
@@ -299,7 +299,9 @@ class TestMessages:
         conversation = ConversationFactory()
         seller = conversation.product.seller
 
-        response = send(as_user(api_client, seller), conversation, 'Yes!')
+        response = self.send(
+            self.as_user(api_client, seller), conversation, 'Yes!'
+        )
 
         assert response.status_code == status.HTTP_201_CREATED
         assert response.data['is_mine'] is True
@@ -309,9 +311,9 @@ class TestMessages:
         conversation = ConversationFactory()
 
         responses = [
-            auth_client.get(messages_url(conversation)),
-            send(auth_client, conversation, 'Hi'),
-            auth_client.post(read_url(conversation)),
+            auth_client.get(self.messages_url(conversation)),
+            self.send(auth_client, conversation, 'Hi'),
+            auth_client.post(self.read_url(conversation)),
         ]
 
         assert all(
@@ -323,7 +325,9 @@ class TestMessages:
         conversation = ConversationFactory(buyer=user)
         conversation.product.delete()
 
-        response = send(auth_client, conversation, 'Can you still ship it?')
+        response = self.send(
+            auth_client, conversation, 'Can you still ship it?'
+        )
 
         assert response.status_code == status.HTTP_201_CREATED
 
@@ -334,10 +338,10 @@ class TestMessages:
         MessageFactory.create_batch(5, conversation=conversation)
 
         with django_assert_num_queries(3):
-            auth_client.get(messages_url(conversation))
+            auth_client.get(self.messages_url(conversation))
 
 
-class TestMarkRead:
+class TestMarkRead(ChatAPITest):
     def test_marks_only_the_other_persons_messages(self, auth_client, user):
         conversation = ConversationFactory(buyer=user)
         mine = MessageFactory(conversation=conversation, sender=user)
@@ -345,7 +349,7 @@ class TestMarkRead:
             2, conversation=conversation, sender=conversation.product.seller
         )
 
-        response = auth_client.post(read_url(conversation))
+        response = auth_client.post(self.read_url(conversation))
 
         assert response.data == {'marked_read': 2}
         mine.refresh_from_db()
@@ -360,7 +364,7 @@ class TestMarkRead:
             conversation=conversation, sender=conversation.product.seller
         )
 
-        auth_client.get(messages_url(conversation))
+        auth_client.get(self.messages_url(conversation))
 
         message.refresh_from_db()
         assert message.read_at is None
@@ -369,7 +373,7 @@ class TestMarkRead:
         conversation = ConversationFactory(buyer=user)
         MessageFactory(conversation=conversation, sender=user)
 
-        response = auth_client.post(read_url(conversation))
+        response = auth_client.post(self.read_url(conversation))
 
         assert response.data == {'marked_read': 0}
 
@@ -379,21 +383,21 @@ class TestMarkRead:
             conversation=conversation, sender=conversation.product.seller
         )
 
-        response = api_client.post(read_url(conversation))
+        response = api_client.post(self.read_url(conversation))
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         message.refresh_from_db()
         assert message.read_at is None
 
 
-class TestMessageNotifications:
+class TestMessageNotifications(ChatAPITest):
     def test_first_unread_message_notifies_once(self, auth_client, user):
         product = ProductFactory()
 
-        start(auth_client, product, 'Hi')
+        self.start(auth_client, product, 'Hi')
         conversation = Conversation.objects.get()
-        send(auth_client, conversation, 'Still there?')
-        send(auth_client, conversation, 'Hello?')
+        self.send(auth_client, conversation, 'Still there?')
+        self.send(auth_client, conversation, 'Hello?')
 
         notification = Notification.objects.get()
         assert notification.recipient == product.seller
@@ -408,10 +412,10 @@ class TestMessageNotifications:
     def test_notifies_again_after_recipient_reads(self, api_client, user):
         conversation = ConversationFactory(buyer=user)
         seller = conversation.product.seller
-        send(as_user(api_client, user), conversation, 'First')
+        self.send(self.as_user(api_client, user), conversation, 'First')
 
-        as_user(api_client, seller).post(read_url(conversation))
-        send(as_user(api_client, user), conversation, 'Second')
+        self.as_user(api_client, seller).post(self.read_url(conversation))
+        self.send(self.as_user(api_client, user), conversation, 'Second')
 
         assert Notification.objects.filter(recipient=seller).count() == 2
 
@@ -419,8 +423,8 @@ class TestMessageNotifications:
         conversation = ConversationFactory(buyer=user)
         MessageFactory(conversation=conversation, sender=user)
 
-        send(
-            as_user(api_client, conversation.product.seller),
+        self.send(
+            self.as_user(api_client, conversation.product.seller),
             conversation,
             'Yes',
         )

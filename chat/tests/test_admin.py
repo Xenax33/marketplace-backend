@@ -1,20 +1,13 @@
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from chat.tests.factories import ConversationFactory, MessageFactory
+from core.tests.helpers import count_queries
 
 pytestmark = pytest.mark.django_db
 
 CONVERSATION_CHANGELIST = reverse('admin:chat_conversation_changelist')
 MESSAGE_CHANGELIST = reverse('admin:chat_message_changelist')
-
-
-def count_queries(client, url):
-    with CaptureQueriesContext(connection) as context:
-        client.get(url)
-    return len(context.captured_queries)
 
 
 class TestConversationAdmin:
