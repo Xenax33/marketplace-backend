@@ -137,3 +137,49 @@ class TestCategoryAdmin:
         ]
         assert shown in slugs
         assert hidden not in slugs
+
+
+class TestProductImageAdmin:
+    def test_changelist_has_no_n_plus_one(self, admin_client):
+        url = reverse('admin:products_productimage_changelist')
+        ProductImageFactory()
+        queries_with_one = count_queries(admin_client, url)
+
+        ProductImageFactory.create_batch(5)
+        queries_with_six = count_queries(admin_client, url)
+
+        assert queries_with_six == queries_with_one
+
+    def test_list_shows_soft_deleted_images(self, admin_client):
+        image = ProductImageFactory()
+        image.soft_delete()
+
+        response = admin_client.get(
+            reverse('admin:products_productimage_changelist')
+        )
+
+        assert image in response.context['cl'].result_list
+
+    def test_columns_are_real_fields_with_id_as_the_edit_link(
+        self, admin_client
+    ):
+        image = ProductImageFactory()
+
+        response = admin_client.get(
+            reverse('admin:products_productimage_changelist')
+        )
+
+        changelist = response.context['cl']
+        assert changelist.list_display == [
+            'action_checkbox',
+            'id',
+            'product',
+            'position',
+            'created_at',
+            'is_deleted',
+        ]
+        assert '__str__' not in changelist.list_display
+        assert (
+            reverse('admin:products_productimage_change', args=[image.pk])
+            in response.content.decode()
+        )

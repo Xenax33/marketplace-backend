@@ -39,3 +39,19 @@ class ProductAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     ordering = ('-created_at',)
     readonly_fields = ('created_at', 'updated_at', 'deleted_at')
     inlines = (ProductImageInline,)
+
+
+@admin.register(ProductImage)
+class ProductImageAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
+    list_display = (
+        'id',
+        'product',
+        'position',
+        'created_at',
+        'is_deleted',
+    )
+    list_select_related = ('product',)
+    search_fields = ('product__title',)
+    raw_id_fields = ('product',)
+    ordering = ('-created_at',)
+    readonly_fields = ('created_at', 'updated_at', 'deleted_at')

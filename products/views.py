@@ -1,4 +1,6 @@
 from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter
 from rest_framework.generics import (
     CreateAPIView,
     ListAPIView,
@@ -8,6 +10,8 @@ from rest_framework.generics import (
 )
 from rest_framework.permissions import AllowAny
 
+from core.filters import StableOrderingFilter
+from products.filters import MyProductFilter, ProductFilter
 from products.models import Category, Product, ProductImage
 from products.serializers import (
     CategorySerializer,
@@ -27,13 +31,14 @@ class CategoryListAPIView(ListAPIView):
 
 
 class ProductListAPIView(ListAPIView):
-    queryset = (
-        Product.objects.browsable()
-        .with_card_relations()
-        .order_by('-created_at')
-    )
+    queryset = Product.objects.browsable().with_card_relations()
     serializer_class = ProductListSerializer
     permission_classes = (AllowAny,)
+    filter_backends = (DjangoFilterBackend, SearchFilter, StableOrderingFilter)
+    filterset_class = ProductFilter
+    search_fields = ('title', 'description')
+    ordering_fields = ('price', 'created_at')
+    ordering = ('-created_at',)
 
 
 class ProductRetrieveAPIView(RetrieveAPIView):
@@ -54,6 +59,9 @@ class MyProductQuerysetMixin:
 
 class MyProductListCreateAPIView(MyProductQuerysetMixin, ListCreateAPIView):
     serializer_class = MyProductSerializer
+    filter_backends = (DjangoFilterBackend, SearchFilter)
+    filterset_class = MyProductFilter
+    search_fields = ('title',)
 
     def perform_create(self, serializer):
         serializer.save(seller=self.request.user)
