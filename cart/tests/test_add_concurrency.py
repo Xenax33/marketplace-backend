@@ -1,55 +1,37 @@
-import threading
-
 import pytest
-from django.core.exceptions import ValidationError
-from django.db import connection
 
 from cart.models import CartItem
+from core.tests.helpers import run_in_parallel
 from products.tests.factories import ProductFactory
 from users.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def add_in_parallel(user, product, quantity, count=2):
-    barrier = threading.Barrier(count)
-    outcomes = []
-
-    def add():
-        try:
-            barrier.wait()
-            CartItem.objects.add(user, product, quantity)
-            outcomes.append('added')
-        except ValidationError:
-            outcomes.append('rejected')
-        finally:
-            connection.close()
-
-    threads = [threading.Thread(target=add) for _ in range(count)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    return sorted(outcomes)
-
-
 class TestAddToCartConcurrency:
+    @pytest.fixture(autouse=True)
+    def set_up(self):
+        self.user = UserFactory()
+
+    def add_twice_in_parallel(self, product, quantity):
+        return run_in_parallel(
+            *[lambda: CartItem.objects.add(self.user, product, quantity)] * 2
+        )
+
     def test_parallel_adds_within_stock_merge_into_one_row(self):
-        user = UserFactory()
-        product = ProductFactory(quantity=5)
+        outcomes = self.add_twice_in_parallel(
+            ProductFactory(quantity=5), quantity=1
+        )
 
-        outcomes = add_in_parallel(user, product, quantity=1)
-
-        assert outcomes == ['added', 'added']
-        [item] = CartItem.objects.filter(user=user)
+        assert outcomes == ['ok', 'ok']
+        [item] = CartItem.objects.filter(user=self.user)
         assert item.quantity == 2
 
     def test_parallel_adds_cannot_exceed_stock(self):
-        user = UserFactory()
-        product = ProductFactory(quantity=3)
+        outcomes = self.add_twice_in_parallel(
+            ProductFactory(quantity=3), quantity=2
+        )
 
-        outcomes = add_in_parallel(user, product, quantity=2)
-
-        assert outcomes == ['added', 'rejected']
-        [item] = CartItem.objects.filter(user=user)
+        assert outcomes == ['ValidationError', 'ok']
+        [item] = CartItem.objects.filter(user=self.user)
         assert item.quantity == 2
