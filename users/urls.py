@@ -33,14 +33,14 @@ urlpatterns = [
         name='token_refresh',
     ),
     path('auth/logout/', TokenBlacklistView.as_view(), name='logout'),
-    path('users/me/', MeAPIView.as_view(), name='me'),
+    path('me/', MeAPIView.as_view(), name='me'),
     path(
-        'users/me/address/',
+        'me/address/',
         MeAddressAPIView.as_view(),
         name='me_address',
     ),
     path(
-        'users/<str:username>/',
+        '<str:username>/',
         PublicProfileAPIView.as_view(),
         name='public_profile',
     ),

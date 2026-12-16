@@ -12,6 +12,8 @@ class TestUserURLs:
             ('login_verify', '/api/users/auth/login/verify/'),
             ('token_refresh', '/api/users/auth/token/refresh/'),
             ('logout', '/api/users/auth/logout/'),
+            ('me', '/api/users/me/'),
+            ('me_address', '/api/users/me/address/'),
         ],
     )
     def test_routes_live_under_the_users_prefix(self, name, path):
