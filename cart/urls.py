@@ -7,14 +7,14 @@ from cart.views import (
 )
 
 urlpatterns = [
-    path('cart/', CartRetrieveAPIView.as_view(), name='cart_detail'),
+    path('', CartRetrieveAPIView.as_view(), name='cart_detail'),
     path(
-        'cart/items/',
+        'items/',
         CartItemCreateAPIView.as_view(),
         name='cart_item_create',
     ),
     path(
-        'cart/items/<int:pk>/',
+        'items/<int:pk>/',
         CartItemUpdateDestroyAPIView.as_view(),
         name='cart_item_detail',
     ),
