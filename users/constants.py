@@ -1,2 +1,1 @@
-RESERVED_PHONE_PREFIX = '+1650555'
 RESERVED_EMAIL_DOMAIN = 'seed.marketplace.test'
