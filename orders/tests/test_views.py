@@ -16,35 +16,35 @@ ORDER_LIST_URL = reverse('order_list')
 SALE_LIST_URL = reverse('sale_list')
 
 
-def full_order(**kwargs):
-    order = OrderFactory(**kwargs)
-    OrderItemFactory.create_batch(2, order=order)
-    PaymentFactory(order=order)
-    OrderStatusHistoryFactory(order=order)
-    return order
+class OrderAPITest:
+    def full_order(self, **kwargs):
+        order = OrderFactory(**kwargs)
+        OrderItemFactory.create_batch(2, order=order)
+        PaymentFactory(order=order)
+        OrderStatusHistoryFactory(order=order)
+        return order
+
+    def result_ids(self, response):
+        return [order['id'] for order in response.data['results']]
 
 
-def result_ids(response):
-    return [order['id'] for order in response.data['results']]
-
-
-class TestBuyerOrders:
+class TestBuyerOrders(OrderAPITest):
     def test_lists_only_my_purchases_newest_first(self, auth_client, user):
-        older = full_order(buyer=user)
-        newer = full_order(buyer=user)
-        full_order(seller=user)
-        full_order()
+        older = self.full_order(buyer=user)
+        newer = self.full_order(buyer=user)
+        self.full_order(seller=user)
+        self.full_order()
 
         response = auth_client.get(ORDER_LIST_URL)
 
         assert response.status_code == status.HTTP_200_OK
-        assert result_ids(response) == [newer.pk, older.pk]
+        assert self.result_ids(response) == [newer.pk, older.pk]
         assert len(response.data['results'][0]['items']) == 2
 
     def test_detail_includes_shipping_payment_and_history(
         self, auth_client, user
     ):
-        order = full_order(buyer=user)
+        order = self.full_order(buyer=user)
 
         response = auth_client.get(reverse('order_detail', args=[order.pk]))
 
@@ -54,8 +54,8 @@ class TestBuyerOrders:
         assert len(response.data['status_history']) == 1
 
     def test_cannot_see_other_peoples_orders(self, auth_client, user):
-        sold_by_me = full_order(seller=user)
-        stranger_order = full_order()
+        sold_by_me = self.full_order(seller=user)
+        stranger_order = self.full_order()
 
         responses = [
             auth_client.get(reverse('order_detail', args=[sold_by_me.pk])),
@@ -71,7 +71,7 @@ class TestBuyerOrders:
         self, auth_client, user, django_assert_num_queries
     ):
         for _ in range(4):
-            full_order(buyer=user)
+            self.full_order(buyer=user)
 
         with django_assert_num_queries(3):
             auth_client.get(ORDER_LIST_URL)
@@ -79,7 +79,7 @@ class TestBuyerOrders:
     def test_detail_query_count(
         self, auth_client, user, django_assert_num_queries
     ):
-        order = full_order(buyer=user)
+        order = self.full_order(buyer=user)
 
         with django_assert_num_queries(4):
             auth_client.get(reverse('order_detail', args=[order.pk]))
@@ -113,7 +113,7 @@ class TestBuyerOrders:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_soft_deleted_order_returns_404(self, auth_client, user):
-        order = full_order(buyer=user)
+        order = self.full_order(buyer=user)
         order.soft_delete()
 
         response = auth_client.get(reverse('order_detail', args=[order.pk]))
@@ -127,17 +127,17 @@ class TestBuyerOrders:
         assert response.data['count'] == 0
 
 
-class TestSellerSales:
+class TestSellerSales(OrderAPITest):
     def test_lists_only_my_sales(self, auth_client, user):
-        sale = full_order(seller=user)
-        full_order(buyer=user)
+        sale = self.full_order(seller=user)
+        self.full_order(buyer=user)
 
         response = auth_client.get(SALE_LIST_URL)
 
-        assert result_ids(response) == [sale.pk]
+        assert self.result_ids(response) == [sale.pk]
 
     def test_detail_shows_buyer_and_shipping(self, auth_client, user):
-        sale = full_order(seller=user)
+        sale = self.full_order(seller=user)
 
         response = auth_client.get(reverse('sale_detail', args=[sale.pk]))
 
@@ -148,7 +148,7 @@ class TestSellerSales:
         )
 
     def test_cannot_see_own_purchase_as_a_sale(self, auth_client, user):
-        purchase = full_order(buyer=user)
+        purchase = self.full_order(buyer=user)
 
         response = auth_client.get(reverse('sale_detail', args=[purchase.pk]))
 
@@ -158,13 +158,13 @@ class TestSellerSales:
         self, auth_client, user, django_assert_num_queries
     ):
         for _ in range(4):
-            full_order(seller=user)
+            self.full_order(seller=user)
 
         with django_assert_num_queries(3):
             auth_client.get(SALE_LIST_URL)
 
     def test_cannot_see_other_sellers_sales(self, auth_client):
-        sale = full_order()
+        sale = self.full_order()
 
         response = auth_client.get(reverse('sale_detail', args=[sale.pk]))
 

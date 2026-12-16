@@ -1,19 +1,12 @@
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.tests.helpers import count_queries
 from orders.tests.factories import PaymentFactory
 
 pytestmark = pytest.mark.django_db
 
 PAYMENT_CHANGELIST = reverse('admin:payments_payment_changelist')
-
-
-def count_queries(client, url):
-    with CaptureQueriesContext(connection) as context:
-        client.get(url)
-    return len(context.captured_queries)
 
 
 class TestPaymentAdmin:
