@@ -9,22 +9,22 @@ from notifications.views import (
 
 urlpatterns = [
     path(
-        'notifications/',
+        '',
         NotificationListAPIView.as_view(),
         name='notification_list',
     ),
     path(
-        'notifications/unread-count/',
+        'unread-count/',
         NotificationUnreadCountAPIView.as_view(),
         name='notification_unread_count',
     ),
     path(
-        'notifications/mark-all-read/',
+        'mark-all-read/',
         NotificationMarkAllReadAPIView.as_view(),
         name='notification_mark_all_read',
     ),
     path(
-        'notifications/<int:pk>/',
+        '<int:pk>/',
         NotificationUpdateAPIView.as_view(),
         name='notification_detail',
     ),
