@@ -11,7 +11,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
     list_display = (
         'username',
         'email',
-        'phone_verified_at',
+        'email_verified_at',
         'is_active',
         'is_staff',
         'created_at',
@@ -27,7 +27,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
     )
     ordering = ('-created_at',)
     readonly_fields = (
-        'phone_verified_at',
+        'email_verified_at',
         'last_login',
         'date_joined',
         'created_at',
@@ -40,7 +40,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
             {
                 'fields': (
                     'email',
-                    'phone_verified_at',
+                    'email_verified_at',
                     'username',
                     'password',
                 ),
@@ -93,14 +93,14 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
 
     def save_model(self, request, obj, form, change):
         if not change:
-            obj.phone_verified_at = timezone.now()
+            obj.email_verified_at = timezone.now()
         super().save_model(request, obj, form, change)
 
 
 @admin.register(OTP)
 class OTPAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
-        'phone_number',
+        'email',
         'purpose',
         'created_at',
         'expires_at',
@@ -109,10 +109,10 @@ class OTPAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         'is_deleted',
     )
     list_filter = ('purpose',)
-    search_fields = ('phone_number',)
+    search_fields = ('email',)
     ordering = ('-created_at',)
     readonly_fields = (
-        'phone_number',
+        'email',
         'purpose',
         'code_hash',
         'expires_at',

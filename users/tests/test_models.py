@@ -179,14 +179,14 @@ class TestUserPhoneNumber:
         assert set(error.value.message_dict) == {'phone_number'}
 
 
-class TestUserMarkPhoneVerified:
+class TestUserMarkEmailVerified:
     def test_sets_verified_time_and_last_login(self):
-        user = UserFactory(phone_verified_at=None, last_login=None)
+        user = UserFactory(email_verified_at=None, last_login=None)
 
-        user.mark_phone_verified()
+        user.mark_email_verified()
 
         user.refresh_from_db()
-        assert user.phone_verified_at is not None
+        assert user.email_verified_at is not None
         assert user.last_login is not None
 
 

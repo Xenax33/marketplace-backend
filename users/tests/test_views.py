@@ -4,430 +4,380 @@ from rest_framework import status
 
 from users.models import User
 from users.tests.factories import UserFactory
-from users.tests.helpers import wrong_code
+from users.tests.helpers import code_in, wrong_code
 
 pytestmark = pytest.mark.django_db
 
-PHONE_NUMBER = '+14155550199'
+EMAIL = 'new.user@example.com'
 STRONG_PASSWORD = 'Marketplace-2026!'
-REJECTED_PHONE_INPUTS = [
-    '+1415555abcd',
-    '+1-800-FLOWERS',
-    '+1 415 555 0199 ext. 5',
-    '+1 415 555 0199 #5',
-    '+1 415 555 0199!!',
-    '++14155550199',
-    '4155550199',
-    '+1415555019',
-    '+141555501991234',
-    '+999 1234567',
-    '<script>',
-]
 
 
-def signup(api_client, **overrides):
-    payload = {
-        'phone_number': PHONE_NUMBER,
-        'username': 'newuser',
-        'password': STRONG_PASSWORD,
-        **overrides,
-    }
-    return api_client.post(reverse('signup'), payload, format='json')
+class AuthAPITest:
+    @pytest.fixture(autouse=True)
+    def set_up(self, api_client, mailoutbox):
+        self.client = api_client
+        self.outbox = mailoutbox
 
-
-def verify(api_client, url_name, phone_number, code):
-    return api_client.post(
-        reverse(url_name),
-        {'phone_number': str(phone_number), 'otp': code},
-        format='json',
-    )
-
-
-def request_login(api_client, phone_number):
-    return api_client.post(
-        reverse('login'), {'phone_number': str(phone_number)}, format='json'
-    )
-
-
-def last_code(otp_outbox):
-    return otp_outbox[-1][1]
-
-
-class TestSignup:
-    def test_creates_unverified_user_and_sends_code(
-        self, api_client, otp_outbox
-    ):
-        response = signup(api_client)
-
-        assert response.status_code == status.HTTP_201_CREATED
-        assert response.data == {
-            'phone_number': PHONE_NUMBER,
+    def signup(self, **overrides):
+        payload = {
+            'email': EMAIL,
             'username': 'newuser',
+            'password': STRONG_PASSWORD,
+            **overrides,
         }
-        user = User.objects.get(phone_number=PHONE_NUMBER)
-        assert user.phone_verified_at is None
-        assert user.check_password(STRONG_PASSWORD)
-        assert otp_outbox[0][0] == PHONE_NUMBER
+        return self.client.post(reverse('signup'), payload, format='json')
 
-    def test_rejects_registered_phone_number(self, api_client):
-        UserFactory(phone_number=PHONE_NUMBER)
-
-        response = signup(api_client)
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Please log in' in str(response.data['phone_number'])
-
-    def test_rejects_phone_number_of_soft_deleted_account(self, api_client):
-        UserFactory(phone_number=PHONE_NUMBER).soft_delete()
-
-        response = signup(api_client)
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Please log in' in str(response.data['phone_number'])
-
-    def test_overwrites_unverified_account(self, api_client):
-        UserFactory(phone_number=PHONE_NUMBER, unverified=True)
-
-        response = signup(api_client, username='renamed')
-
-        assert response.status_code == status.HTTP_201_CREATED
-        user = User.objects.get(phone_number=PHONE_NUMBER)
-        assert user.username == 'renamed'
-        assert user.check_password(STRONG_PASSWORD)
-
-    def test_never_overwrites_unverified_staff_account(self, api_client):
-        staff = UserFactory(
-            phone_number=PHONE_NUMBER, unverified=True, is_staff=True
+    def verify(self, url_name, email, code):
+        return self.client.post(
+            reverse(url_name), {'email': email, 'otp': code}, format='json'
         )
 
-        response = signup(api_client)
+    def request_login(self, email):
+        return self.client.post(
+            reverse('login'), {'email': email}, format='json'
+        )
+
+    def last_code(self):
+        return code_in(self.outbox[-1])
+
+
+class TestSignup(AuthAPITest):
+    def test_creates_unverified_user_and_emails_a_code(self):
+        response = self.signup()
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data == {'email': EMAIL, 'username': 'newuser'}
+        user = User.objects.get(email=EMAIL)
+        assert user.email_verified_at is None
+        assert user.check_password(STRONG_PASSWORD)
+        [message] = self.outbox
+        assert message.to == [EMAIL]
+        assert message.subject == 'Your Marketplace code'
+        assert 'expires in 5 minutes' in message.body
+
+    def test_stores_the_email_lowercased(self):
+        response = self.signup(email='New.User@Example.COM')
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.data['email'] == EMAIL
+        assert self.outbox[0].to == [EMAIL]
+
+    def test_rejects_registered_email(self):
+        UserFactory(email=EMAIL)
+
+        response = self.signup()
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Please log in' in str(response.data['phone_number'])
+        assert 'Please log in' in str(response.data['email'])
+        assert self.outbox == []
+
+    def test_rejects_registered_email_in_another_case(self):
+        UserFactory(email=EMAIL)
+
+        response = self.signup(email=EMAIL.upper())
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'Please log in' in str(response.data['email'])
+
+    def test_rejects_email_of_soft_deleted_account(self):
+        UserFactory(email=EMAIL).soft_delete()
+
+        response = self.signup()
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'Please log in' in str(response.data['email'])
+
+    def test_overwrites_unverified_account(self):
+        UserFactory(email=EMAIL, unverified=True)
+
+        response = self.signup(username='renamed')
+
+        assert response.status_code == status.HTTP_201_CREATED
+        user = User.objects.get(email=EMAIL)
+        assert user.username == 'renamed'
+        assert user.check_password(STRONG_PASSWORD)
+        assert User.all_objects.filter(email=EMAIL).count() == 1
+
+    def test_never_overwrites_unverified_staff_account(self):
+        staff = UserFactory(email=EMAIL, unverified=True, is_staff=True)
+
+        response = self.signup()
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'Please log in' in str(response.data['email'])
         staff.refresh_from_db()
         assert not staff.check_password(STRONG_PASSWORD)
 
-    def test_rejects_unverified_disabled_account(self, api_client):
-        UserFactory(
-            phone_number=PHONE_NUMBER, unverified=True, is_active=False
-        )
+    def test_rejects_unverified_disabled_account(self):
+        UserFactory(email=EMAIL, unverified=True, is_active=False)
 
-        response = signup(api_client)
+        response = self.signup()
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'disabled' in str(response.data['phone_number'])
+        assert 'disabled' in str(response.data['email'])
 
-    def test_rejects_taken_username_case_insensitively(self, api_client):
+    def test_rejects_taken_username_case_insensitively(self):
         UserFactory(username='TakenName')
 
-        response = signup(api_client, username='takenname')
+        response = self.signup(username='takenname')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'already taken' in str(response.data['username'])
 
-    def test_rejects_username_of_soft_deleted_account(self, api_client):
+    def test_rejects_username_of_soft_deleted_account(self):
         UserFactory(username='ghost').soft_delete()
 
-        response = signup(api_client, username='ghost')
+        response = self.signup(username='ghost')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'already taken' in str(response.data['username'])
 
-    def test_rejects_weak_password(self, api_client):
-        response = signup(api_client, password='12345678')
+    def test_rejects_weak_password(self):
+        response = self.signup(password='12345678')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'password' in response.data
 
-    def test_rejects_invalid_phone_number(self, api_client):
-        response = signup(api_client, phone_number='12345')
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'phone_number' in response.data
-
     @pytest.mark.parametrize(
-        ('raw', 'stored'),
+        'email',
         [
-            ('+1 (415) 555-0199', PHONE_NUMBER),
-            ('+1.415.555.0199', PHONE_NUMBER),
-            ('+1-415-555-0199', PHONE_NUMBER),
-            ('+1/415/555/0199', PHONE_NUMBER),
-            (' +14155550199 ', PHONE_NUMBER),
-            ('+92 300 1234567', '+923001234567'),
+            'not-an-email',
+            'new.user@',
+            '@example.com',
+            'new user@example.com',
+            'new.user@example',
+            '<script>@example.com',
         ],
     )
-    def test_normalizes_phone_number_formats(self, api_client, raw, stored):
-        response = signup(api_client, phone_number=raw)
-
-        assert response.status_code == status.HTTP_201_CREATED
-        assert response.data['phone_number'] == stored
-        assert User.objects.filter(phone_number=stored).exists()
-
-    @pytest.mark.parametrize('raw', REJECTED_PHONE_INPUTS)
-    def test_rejects_malformed_phone_number(self, api_client, raw):
-        response = signup(api_client, phone_number=raw)
+    def test_rejects_malformed_email(self, email):
+        response = self.signup(email=email)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert set(response.data) == {'phone_number'}
+        assert set(response.data) == {'email'}
         assert not User.all_objects.exists()
-
-    def test_rejects_letters_and_extensions_with_a_clear_message(
-        self, api_client
-    ):
-        response = signup(api_client, phone_number='+1 415 555 0199 ext. 5')
-
-        assert 'country code followed by digits' in str(
-            response.data['phone_number']
-        )
+        assert self.outbox == []
 
     @pytest.mark.parametrize('blank', ['', '   '])
-    def test_rejects_blank_phone_number(self, api_client, blank):
-        response = signup(api_client, phone_number=blank)
+    def test_rejects_blank_email(self, blank):
+        response = self.signup(email=blank)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'blank' in str(response.data['phone_number'])
+        assert 'blank' in str(response.data['email'])
 
-    def test_requires_all_fields(self, api_client):
-        response = api_client.post(reverse('signup'), {}, format='json')
+    def test_requires_all_fields(self):
+        response = self.client.post(reverse('signup'), {}, format='json')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert set(response.data) == {'phone_number', 'username', 'password'}
+        assert set(response.data) == {'email', 'username', 'password'}
 
     @pytest.mark.parametrize('username', ['new user', 'new!user', 'a' * 151])
-    def test_rejects_invalid_username(self, api_client, username):
-        response = signup(api_client, username=username)
+    def test_rejects_invalid_username(self, username):
+        response = self.signup(username=username)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'username'}
 
-    def test_resend_within_cooldown_is_throttled(self, api_client):
-        signup(api_client)
+    def test_resend_within_cooldown_is_throttled(self):
+        self.signup()
 
-        response = signup(api_client)
+        response = self.signup()
 
         assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert len(self.outbox) == 1
 
 
-class TestSignupVerify:
-    def test_verifies_phone_and_returns_tokens(self, api_client, otp_outbox):
-        signup(api_client)
+class TestSignupVerify(AuthAPITest):
+    def test_verifies_email_and_returns_tokens(self):
+        self.signup()
 
-        response = verify(
-            api_client, 'signup_verify', PHONE_NUMBER, last_code(otp_outbox)
-        )
+        response = self.verify('signup_verify', EMAIL, self.last_code())
 
         assert response.status_code == status.HTTP_200_OK
         assert set(response.data) == {'access', 'refresh'}
-        user = User.objects.get(phone_number=PHONE_NUMBER)
-        assert user.phone_verified_at is not None
+        user = User.objects.get(email=EMAIL)
+        assert user.email_verified_at is not None
         assert user.last_login is not None
 
-    def test_rejects_wrong_code(self, api_client, otp_outbox):
-        signup(api_client)
-        code = last_code(otp_outbox)
+    def test_accepts_the_email_in_another_case(self):
+        self.signup()
 
-        response = verify(
-            api_client, 'signup_verify', PHONE_NUMBER, wrong_code(code)
+        response = self.verify(
+            'signup_verify', EMAIL.upper(), self.last_code()
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_rejects_wrong_code(self):
+        self.signup()
+
+        response = self.verify(
+            'signup_verify', EMAIL, wrong_code(self.last_code())
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'otp' in response.data
 
-    def test_rejects_non_digit_code(self, api_client):
-        response = verify(api_client, 'signup_verify', PHONE_NUMBER, 'abcdef')
+    def test_rejects_non_digit_code(self):
+        response = self.verify('signup_verify', EMAIL, 'abcdef')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'otp' in response.data
 
     @pytest.mark.parametrize('code', ['12345', '1234567', ''])
-    def test_rejects_code_of_wrong_length(self, api_client, code):
-        response = verify(api_client, 'signup_verify', PHONE_NUMBER, code)
+    def test_rejects_code_of_wrong_length(self, code):
+        response = self.verify('signup_verify', EMAIL, code)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'otp'}
 
-    def test_rejects_code_without_pending_signup(self, api_client):
-        response = verify(api_client, 'signup_verify', PHONE_NUMBER, '123456')
+    def test_rejects_code_without_pending_signup(self):
+        response = self.verify('signup_verify', EMAIL, '123456')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'Invalid or expired code' in str(response.data['otp'])
 
 
-class TestLogin:
-    def test_sends_code_to_verified_user(self, api_client, user, otp_outbox):
-        response = request_login(api_client, user.phone_number)
+class TestLogin(AuthAPITest):
+    def test_emails_a_code_to_a_verified_user(self, user):
+        response = self.request_login(user.email)
 
         assert response.status_code == status.HTTP_200_OK
-        assert otp_outbox[0][0] == str(user.phone_number)
+        assert response.data == {'detail': 'Verification code sent.'}
+        assert self.outbox[0].to == [user.email]
 
-    def test_rejects_unknown_phone_number(self, api_client):
-        response = request_login(api_client, PHONE_NUMBER)
+    def test_accepts_the_email_in_another_case(self, user):
+        response = self.request_login(user.email.upper())
+
+        assert response.status_code == status.HTTP_200_OK
+        assert self.outbox[0].to == [user.email]
+
+    def test_rejects_unknown_email(self):
+        response = self.request_login(EMAIL)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Please sign up' in str(response.data['phone_number'])
+        assert 'Please sign up' in str(response.data['email'])
 
-    def test_rejects_unverified_user(self, api_client):
+    def test_rejects_unverified_user(self):
         user = UserFactory(unverified=True)
 
-        response = request_login(api_client, user.phone_number)
+        response = self.request_login(user.email)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'Please sign up' in str(response.data['phone_number'])
+        assert 'Please sign up' in str(response.data['email'])
 
-    def test_rejects_disabled_user(self, api_client):
+    def test_rejects_disabled_user(self):
         user = UserFactory(is_active=False)
 
-        response = request_login(api_client, user.phone_number)
+        response = self.request_login(user.email)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'disabled' in str(response.data['phone_number'])
+        assert 'disabled' in str(response.data['email'])
 
-    def test_accepts_formatted_number_of_registered_user(
-        self, api_client, user, otp_outbox
-    ):
-        digits = str(user.phone_number)
-        formatted = f'+1 ({digits[2:5]}) {digits[5:8]}-{digits[8:]}'
-
-        response = request_login(api_client, formatted)
-
-        assert response.status_code == status.HTTP_200_OK
-        assert otp_outbox[0][0] == str(user.phone_number)
-
-    @pytest.mark.parametrize('raw', REJECTED_PHONE_INPUTS)
-    def test_rejects_malformed_phone_number(self, api_client, raw, otp_outbox):
-        response = request_login(api_client, raw)
+    @pytest.mark.parametrize('email', ['not-an-email', '', '@example.com'])
+    def test_rejects_malformed_email(self, email):
+        response = self.request_login(email)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert set(response.data) == {'phone_number'}
-        assert otp_outbox == []
+        assert set(response.data) == {'email'}
+        assert self.outbox == []
 
-    def test_resend_within_cooldown_is_throttled(
-        self, api_client, user, otp_outbox
-    ):
-        request_login(api_client, user.phone_number)
+    def test_resend_within_cooldown_is_throttled(self, user):
+        self.request_login(user.email)
 
-        response = request_login(api_client, user.phone_number)
+        response = self.request_login(user.email)
 
         assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert response['Retry-After'] == '60'
-        assert len(otp_outbox) == 1
+        assert len(self.outbox) == 1
 
 
-class TestLoginVerify:
-    def test_returns_tokens(self, api_client, user, otp_outbox):
-        request_login(api_client, user.phone_number)
+class TestLoginVerify(AuthAPITest):
+    def test_returns_tokens(self, user):
+        self.request_login(user.email)
 
-        response = verify(
-            api_client,
-            'login_verify',
-            user.phone_number,
-            last_code(otp_outbox),
-        )
+        response = self.verify('login_verify', user.email, self.last_code())
 
         assert response.status_code == status.HTTP_200_OK
         assert set(response.data) == {'access', 'refresh'}
         user.refresh_from_db()
         assert user.last_login is not None
 
-    def test_restores_soft_deleted_user(self, api_client, user, otp_outbox):
+    def test_restores_soft_deleted_user(self, user):
         user.soft_delete()
-        request_login(api_client, user.phone_number)
+        self.request_login(user.email)
 
-        response = verify(
-            api_client,
-            'login_verify',
-            user.phone_number,
-            last_code(otp_outbox),
-        )
+        response = self.verify('login_verify', user.email, self.last_code())
 
         assert response.status_code == status.HTTP_200_OK
         user.refresh_from_db()
         assert not user.is_deleted
 
-    def test_rejects_wrong_code(self, api_client, user, otp_outbox):
-        request_login(api_client, user.phone_number)
+    def test_rejects_wrong_code(self, user):
+        self.request_login(user.email)
 
-        response = verify(
-            api_client,
-            'login_verify',
-            user.phone_number,
-            wrong_code(last_code(otp_outbox)),
+        response = self.verify(
+            'login_verify', user.email, wrong_code(self.last_code())
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'Invalid or expired code' in str(response.data['otp'])
 
-    def test_rejects_code_sent_to_another_number(
-        self, api_client, user, otp_outbox
-    ):
+    def test_rejects_code_sent_to_another_email(self, user):
         other_user = UserFactory()
-        request_login(api_client, user.phone_number)
+        self.request_login(user.email)
 
-        response = verify(
-            api_client,
-            'login_verify',
-            other_user.phone_number,
-            last_code(otp_outbox),
+        response = self.verify(
+            'login_verify', other_user.email, self.last_code()
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'Invalid or expired code' in str(response.data['otp'])
 
 
-class TestTokens:
-    def login(self, api_client, user, otp_outbox):
-        request_login(api_client, user.phone_number)
-        response = verify(
-            api_client,
-            'login_verify',
-            user.phone_number,
-            last_code(otp_outbox),
-        )
-        return response.data
+class TestTokens(AuthAPITest):
+    def login(self, user):
+        self.request_login(user.email)
+        return self.verify('login_verify', user.email, self.last_code()).data
 
-    def test_refresh_rotates_and_blacklists_old_token(
-        self, api_client, user, otp_outbox
-    ):
-        tokens = self.login(api_client, user, otp_outbox)
+    def test_refresh_rotates_and_blacklists_old_token(self, user):
+        tokens = self.login(user)
         url = reverse('token_refresh')
 
-        first = api_client.post(url, {'refresh': tokens['refresh']})
-        second = api_client.post(url, {'refresh': tokens['refresh']})
+        first = self.client.post(url, {'refresh': tokens['refresh']})
+        second = self.client.post(url, {'refresh': tokens['refresh']})
 
         assert first.status_code == status.HTTP_200_OK
         assert first.data['refresh'] != tokens['refresh']
         assert second.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_logout_blacklists_refresh_token(
-        self, api_client, user, otp_outbox
-    ):
-        tokens = self.login(api_client, user, otp_outbox)
+    def test_logout_blacklists_refresh_token(self, user):
+        tokens = self.login(user)
 
-        logout = api_client.post(
+        logout = self.client.post(
             reverse('logout'), {'refresh': tokens['refresh']}
         )
-        refresh = api_client.post(
+        refresh = self.client.post(
             reverse('token_refresh'), {'refresh': tokens['refresh']}
         )
 
         assert logout.status_code == status.HTTP_200_OK
         assert refresh.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_refresh_rejects_invalid_token(self, api_client):
-        response = api_client.post(
+    def test_refresh_rejects_invalid_token(self):
+        response = self.client.post(
             reverse('token_refresh'), {'refresh': 'not-a-token'}
         )
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_refresh_requires_token(self, api_client):
-        response = api_client.post(reverse('token_refresh'), {})
+    def test_refresh_requires_token(self):
+        response = self.client.post(reverse('token_refresh'), {})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'refresh'}
 
-    def test_logout_rejects_invalid_token(self, api_client):
-        response = api_client.post(
+    def test_logout_rejects_invalid_token(self):
+        response = self.client.post(
             reverse('logout'), {'refresh': 'not-a-token'}
         )
 

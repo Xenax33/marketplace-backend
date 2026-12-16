@@ -15,7 +15,7 @@ from users.managers import OTPManager, UserManager
 class User(BaseModel, AbstractUser):
     email = models.EmailField(unique=True)
     phone_number = PhoneNumberField(blank=True)
-    phone_verified_at = models.DateTimeField(null=True, blank=True)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     bio = models.TextField(blank=True)
 
     objects = UserManager()
@@ -48,9 +48,9 @@ class User(BaseModel, AbstractUser):
         if errors:
             raise ValidationError(errors)
 
-    def mark_phone_verified(self):
-        self.phone_verified_at = timezone.now()
-        self.save(update_fields=['phone_verified_at', 'updated_at'])
+    def mark_email_verified(self):
+        self.email_verified_at = timezone.now()
+        self.save(update_fields=['email_verified_at', 'updated_at'])
         update_last_login(None, self)
 
     def record_login(self):
@@ -66,7 +66,7 @@ class OTP(BaseModel):
         SIGNUP = 'signup', 'Signup'
         LOGIN = 'login', 'Login'
 
-    phone_number = PhoneNumberField()
+    email = models.EmailField()
     purpose = models.CharField(max_length=10, choices=Purpose.choices)
     code_hash = models.CharField(max_length=64)
     expires_at = models.DateTimeField()
@@ -76,7 +76,7 @@ class OTP(BaseModel):
     objects = OTPManager()
 
     def __str__(self):
-        return f'{self.phone_number} ({self.purpose})'
+        return f'{self.email} ({self.purpose})'
 
     @staticmethod
     def generate_code():

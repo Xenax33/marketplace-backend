@@ -7,13 +7,14 @@ from rest_framework.exceptions import NotAuthenticated, ValidationError
 from core.exceptions import CooldownError, api_exception_handler
 
 
-def handle(exc):
-    return api_exception_handler(exc, {})
+class HandlerTest:
+    def handle(self, exc):
+        return api_exception_handler(exc, {})
 
 
-class TestDjangoValidationError:
+class TestDjangoValidationError(HandlerTest):
     def test_field_errors_become_a_400_per_field(self):
-        response = handle(
+        response = self.handle(
             DjangoValidationError({'otp': 'Invalid or expired code.'})
         )
 
@@ -21,13 +22,13 @@ class TestDjangoValidationError:
         assert response.data == {'otp': ['Invalid or expired code.']}
 
     def test_plain_errors_become_non_field_errors(self):
-        response = handle(DjangoValidationError('Nothing to check out.'))
+        response = self.handle(DjangoValidationError('Nothing to check out.'))
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data == {'non_field_errors': ['Nothing to check out.']}
 
     def test_keeps_every_message(self):
-        response = handle(
+        response = self.handle(
             DjangoValidationError(
                 {'username': ['Too short.', 'Already taken.']}
             )
@@ -36,16 +37,16 @@ class TestDjangoValidationError:
         assert response.data == {'username': ['Too short.', 'Already taken.']}
 
 
-class TestCooldownError:
+class TestCooldownError(HandlerTest):
     def test_becomes_a_429_with_retry_after(self):
-        response = handle(CooldownError(wait=42))
+        response = self.handle(CooldownError(wait=42))
 
         assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert response['Retry-After'] == '42'
         assert '42 seconds' in response.data['detail']
 
 
-class TestOtherExceptions:
+class TestOtherExceptions(HandlerTest):
     @pytest.mark.parametrize(
         ('exc', 'expected_status'),
         [
@@ -55,8 +56,8 @@ class TestOtherExceptions:
         ],
     )
     def test_drf_handling_is_unchanged(self, exc, expected_status):
-        assert handle(exc).status_code == expected_status
+        assert self.handle(exc).status_code == expected_status
 
     @pytest.mark.parametrize('exc', [ValueError('bug'), KeyError('missing')])
     def test_unknown_errors_are_left_to_django(self, exc):
-        assert handle(exc) is None
+        assert self.handle(exc) is None

@@ -11,9 +11,9 @@ class UserFactory(factory.django.DjangoModelFactory):
         model = User
 
     class Params:
-        unverified = factory.Trait(phone_verified_at=None)
+        unverified = factory.Trait(email_verified_at=None)
 
     username = factory.Sequence(lambda n: f'user{n}')
     email = factory.LazyAttribute(lambda user: f'{user.username}@example.com')
-    phone_verified_at = factory.LazyFunction(timezone.now)
+    email_verified_at = factory.LazyFunction(timezone.now)
     password = factory.django.Password(DEFAULT_PASSWORD)

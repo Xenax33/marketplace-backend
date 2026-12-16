@@ -16,11 +16,11 @@ def admin_client(client):
 
 
 class TestUserAdmin:
-    def test_created_user_is_phone_verified(self, admin_client):
+    def test_created_user_is_email_verified(self, admin_client):
         response = admin_client.post(
             reverse('admin:users_user_add'),
             {
-                'phone_number': '+14155550150',
+                'email': 'Staffer@Example.com',
                 'username': 'staffer',
                 'usable_password': 'true',
                 'password1': STRONG_PASSWORD,
@@ -30,7 +30,8 @@ class TestUserAdmin:
 
         assert response.status_code == 302
         user = User.objects.get(username='staffer')
-        assert user.phone_verified_at is not None
+        assert user.email_verified_at is not None
+        assert user.email == 'staffer@example.com'
 
     def test_list_shows_soft_deleted_users(self, admin_client):
         deleted_user = UserFactory()
@@ -66,7 +67,7 @@ class TestUserAdmin:
         assert response.status_code == 200
         assert target.username in response.content.decode()
 
-    def test_add_rejects_phone_number_and_username_of_deleted_user(
+    def test_add_rejects_email_and_username_of_deleted_user(
         self, admin_client
     ):
         deleted_user = UserFactory(username='Ghost')
@@ -75,7 +76,7 @@ class TestUserAdmin:
         response = admin_client.post(
             reverse('admin:users_user_add'),
             {
-                'phone_number': str(deleted_user.phone_number),
+                'email': deleted_user.email.upper(),
                 'username': 'ghost',
                 'usable_password': 'true',
                 'password1': STRONG_PASSWORD,
@@ -85,14 +86,14 @@ class TestUserAdmin:
 
         assert response.status_code == 200
         errors = response.context['adminform'].form.errors
-        assert set(errors) == {'phone_number', 'username'}
+        assert set(errors) == {'email', 'username'}
         assert not User.all_objects.filter(username='ghost').exists()
 
-    def test_add_rejects_invalid_phone_number(self, admin_client):
+    def test_add_rejects_invalid_email(self, admin_client):
         response = admin_client.post(
             reverse('admin:users_user_add'),
             {
-                'phone_number': '4155550151',
+                'email': 'not-an-email',
                 'username': 'staffer',
                 'usable_password': 'true',
                 'password1': STRONG_PASSWORD,
@@ -102,7 +103,7 @@ class TestUserAdmin:
 
         assert response.status_code == 200
         errors = response.context['adminform'].form.errors
-        assert set(errors) == {'phone_number'}
+        assert set(errors) == {'email'}
 
     @pytest.mark.parametrize(
         ('is_null', 'shown', 'hidden'),

@@ -9,26 +9,31 @@ from django.utils import timezone
 from core.exceptions import CooldownError
 from users import models
 from users.models import OTP
-from users.tests.helpers import wrong_code
+from users.tests.helpers import code_in, wrong_code
 
 pytestmark = pytest.mark.django_db
 
-PHONE_NUMBER = '+14155550199'
+EMAIL = 'new.user@example.com'
 SIGNUP = OTP.Purpose.SIGNUP
 LOGIN = OTP.Purpose.LOGIN
 
 
-def issue_and_get_code(otp_outbox, purpose=SIGNUP):
-    OTP.objects.issue(PHONE_NUMBER, purpose)
-    return otp_outbox[-1][1]
+class OTPTest:
+    @pytest.fixture(autouse=True)
+    def set_up(self, mailoutbox):
+        self.outbox = mailoutbox
+
+    def issue_and_get_code(self, purpose=SIGNUP):
+        OTP.objects.issue(EMAIL, purpose)
+        return code_in(self.outbox[-1])
 
 
-class TestOTPIssue:
-    def test_stores_hash_and_sends_code(self, otp_outbox):
+class TestOTPIssue(OTPTest):
+    def test_stores_hash_and_sends_code(self):
         with time_machine.travel('2030-01-01 10:00', tick=False):
-            code = issue_and_get_code(otp_outbox)
+            code = self.issue_and_get_code()
 
-        otp = OTP.objects.get(phone_number=PHONE_NUMBER)
+        otp = OTP.objects.get(email=EMAIL)
         assert otp.purpose == SIGNUP
         assert otp.code_hash == OTP.hash_code(code)
         assert code not in otp.code_hash
@@ -36,144 +41,164 @@ class TestOTPIssue:
         assert otp.verified_at is None
         assert otp.expires_at == otp.created_at + settings.OTP_EXPIRY
 
-    def test_within_cooldown_raises_with_wait(self, otp_outbox):
-        issue_and_get_code(otp_outbox)
+    def test_within_cooldown_raises_with_wait(self):
+        self.issue_and_get_code()
 
         with pytest.raises(CooldownError, match='60 seconds') as error:
-            OTP.objects.issue(PHONE_NUMBER, SIGNUP)
+            OTP.objects.issue(EMAIL, SIGNUP)
 
         assert error.value.wait == 60
         assert OTP.objects.count() == 1
-        assert len(otp_outbox) == 1
+        assert len(self.outbox) == 1
 
-    def test_wait_counts_down(self, otp_outbox):
-        issue_and_get_code(otp_outbox)
+    def test_wait_counts_down(self):
+        self.issue_and_get_code()
 
         with (
             time_machine.travel(timezone.now() + timedelta(seconds=45)),
             pytest.raises(CooldownError, match='15 seconds'),
         ):
-            OTP.objects.issue(PHONE_NUMBER, SIGNUP)
+            OTP.objects.issue(EMAIL, SIGNUP)
 
-    def test_after_cooldown_sends_new_code(self, otp_outbox):
-        issue_and_get_code(otp_outbox)
+    def test_after_cooldown_sends_new_code(self):
+        self.issue_and_get_code()
 
         with time_machine.travel(
             timezone.now() + settings.OTP_RESEND_COOLDOWN
         ):
-            OTP.objects.issue(PHONE_NUMBER, SIGNUP)
+            OTP.objects.issue(EMAIL, SIGNUP)
 
-        assert len(otp_outbox) == 2
+        assert len(self.outbox) == 2
         assert OTP.objects.count() == 2
 
-    def test_cooldown_is_per_purpose(self, otp_outbox):
-        issue_and_get_code(otp_outbox, SIGNUP)
+    def test_emails_the_code_to_the_address(self):
+        code = self.issue_and_get_code()
 
-        issue_and_get_code(otp_outbox, LOGIN)
+        [message] = self.outbox
+        assert message.to == [EMAIL]
+        assert code in message.body
+
+    def test_cooldown_ignores_email_case(self):
+        self.issue_and_get_code()
+
+        with pytest.raises(CooldownError, match='60 seconds'):
+            OTP.objects.issue(EMAIL.upper(), SIGNUP)
+
+    def test_cooldown_is_per_purpose(self):
+        self.issue_and_get_code(SIGNUP)
+
+        self.issue_and_get_code(LOGIN)
 
         assert OTP.objects.count() == 2
 
 
-class TestOTPVerify:
-    def test_correct_code_marks_it_used(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+class TestOTPVerify(OTPTest):
+    def test_correct_code_marks_it_used(self):
+        code = self.issue_and_get_code()
 
-        OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+        OTP.objects.verify(EMAIL, SIGNUP, code)
 
         otp = OTP.objects.get()
         assert otp.verified_at is not None
         assert otp.attempts == 0
 
-    def test_wrong_code_counts_attempt(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_wrong_code_counts_attempt(self):
+        code = self.issue_and_get_code()
 
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, wrong_code(code))
+            OTP.objects.verify(EMAIL, SIGNUP, wrong_code(code))
 
         otp = OTP.objects.get()
         assert otp.attempts == 1
         assert otp.verified_at is None
 
-    def test_error_is_on_the_otp_field(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_error_is_on_the_otp_field(self):
+        code = self.issue_and_get_code()
 
         with pytest.raises(ValidationError, match='otp') as error:
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, wrong_code(code))
+            OTP.objects.verify(EMAIL, SIGNUP, wrong_code(code))
 
         assert error.value.message_dict == {
             'otp': ['Invalid or expired code.']
         }
 
-    def test_rejects_used_code(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
-        OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+    def test_rejects_used_code(self):
+        code = self.issue_and_get_code()
+        OTP.objects.verify(EMAIL, SIGNUP, code)
 
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+            OTP.objects.verify(EMAIL, SIGNUP, code)
 
-    def test_rejects_expired_code(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_rejects_expired_code(self):
+        code = self.issue_and_get_code()
 
         with (
             time_machine.travel(timezone.now() + settings.OTP_EXPIRY),
             pytest.raises(ValidationError, match='Invalid or expired code'),
         ):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+            OTP.objects.verify(EMAIL, SIGNUP, code)
 
-    def test_accepts_code_just_before_expiry(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_accepts_code_just_before_expiry(self):
+        code = self.issue_and_get_code()
         almost_expired = (
             timezone.now() + settings.OTP_EXPIRY - timedelta(seconds=1)
         )
 
         with time_machine.travel(almost_expired):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+            OTP.objects.verify(EMAIL, SIGNUP, code)
 
-    def test_locks_after_max_attempts(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_locks_after_max_attempts(self):
+        code = self.issue_and_get_code()
         OTP.objects.update(attempts=settings.OTP_MAX_ATTEMPTS)
 
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+            OTP.objects.verify(EMAIL, SIGNUP, code)
 
         assert OTP.objects.get().attempts == settings.OTP_MAX_ATTEMPTS
 
-    def test_accepts_correct_code_on_last_attempt(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_accepts_correct_code_on_last_attempt(self):
+        code = self.issue_and_get_code()
         OTP.objects.update(attempts=settings.OTP_MAX_ATTEMPTS - 1)
 
-        OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+        OTP.objects.verify(EMAIL, SIGNUP, code)
 
         assert OTP.objects.get().verified_at is not None
 
-    def test_rejects_older_code_after_new_one_sent(self, otp_outbox):
-        old_code = issue_and_get_code(otp_outbox)
+    def test_rejects_older_code_after_new_one_sent(self):
+        old_code = self.issue_and_get_code()
 
         with time_machine.travel(
             timezone.now() + settings.OTP_RESEND_COOLDOWN
         ):
-            OTP.objects.issue(PHONE_NUMBER, SIGNUP)
+            OTP.objects.issue(EMAIL, SIGNUP)
             with pytest.raises(
                 ValidationError, match='Invalid or expired code'
             ):
-                OTP.objects.verify(PHONE_NUMBER, SIGNUP, old_code)
+                OTP.objects.verify(EMAIL, SIGNUP, old_code)
 
-    def test_rejects_other_purpose(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_accepts_the_email_in_another_case(self):
+        code = self.issue_and_get_code()
+
+        OTP.objects.verify(EMAIL.upper(), SIGNUP, code)
+
+        assert OTP.objects.get().verified_at is not None
+
+    def test_rejects_other_purpose(self):
+        code = self.issue_and_get_code()
 
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, LOGIN, code)
+            OTP.objects.verify(EMAIL, LOGIN, code)
 
     def test_rejects_when_no_code_was_sent(self):
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, '123456')
+            OTP.objects.verify(EMAIL, SIGNUP, '123456')
 
-    def test_ignores_soft_deleted_code(self, otp_outbox):
-        code = issue_and_get_code(otp_outbox)
+    def test_ignores_soft_deleted_code(self):
+        code = self.issue_and_get_code()
         OTP.objects.get().soft_delete()
 
         with pytest.raises(ValidationError, match='Invalid or expired code'):
-            OTP.objects.verify(PHONE_NUMBER, SIGNUP, code)
+            OTP.objects.verify(EMAIL, SIGNUP, code)
 
 
 class TestOTPGenerateCode:
@@ -240,7 +265,7 @@ class TestOTPIsUsable:
 
 
 class TestOTPStr:
-    def test_shows_phone_number_and_purpose(self):
-        otp = OTP(phone_number=PHONE_NUMBER, purpose=SIGNUP)
+    def test_shows_email_and_purpose(self):
+        otp = OTP(email=EMAIL, purpose=SIGNUP)
 
-        assert str(otp) == f'{PHONE_NUMBER} (signup)'
+        assert str(otp) == f'{EMAIL} (signup)'

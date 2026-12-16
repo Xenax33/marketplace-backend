@@ -25,7 +25,7 @@ class TestOTPVerifySchema:
         ]['schema']['$ref']
 
         assert response_ref.endswith(f'/{component}')
-        assert properties['phone_number']['writeOnly'] is True
+        assert properties['email']['writeOnly'] is True
         assert properties['otp']['writeOnly'] is True
         assert properties['refresh']['readOnly'] is True
         assert properties['access']['readOnly'] is True

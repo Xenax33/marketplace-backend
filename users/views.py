@@ -33,7 +33,7 @@ class LoginAPIView(GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         OTP.objects.issue(
-            serializer.validated_data['phone_number'], OTP.Purpose.LOGIN
+            serializer.validated_data['email'], OTP.Purpose.LOGIN
         )
         return Response(
             {'detail': 'Verification code sent.'}, status=status.HTTP_200_OK

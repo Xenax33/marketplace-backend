@@ -153,22 +153,12 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': True,
 }
 
-OTP_SENDER = env('OTP_SENDER', default='users.otp_senders.ConsoleOTPSender')
-TWILIO_ACCOUNT_SID = env('TWILIO_ACCOUNT_SID', default='')
-TWILIO_AUTH_TOKEN = env('TWILIO_AUTH_TOKEN', default='')
-TWILIO_FROM_NUMBER = env('TWILIO_FROM_NUMBER', default='')
+vars().update(env.email_url('EMAIL_URL', default='consolemail://'))
+DEFAULT_FROM_EMAIL = env(
+    'DEFAULT_FROM_EMAIL', default='Marketplace <noreply@marketplace.local>'
+)
+
 OTP_LENGTH = 6
 OTP_EXPIRY = timedelta(minutes=5)
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN = timedelta(seconds=60)
-
-LOGGING = {
-    'version': 1,
-    'disable_existing_loggers': False,
-    'handlers': {
-        'console': {'class': 'logging.StreamHandler'},
-    },
-    'loggers': {
-        'users': {'handlers': ['console'], 'level': 'INFO'},
-    },
-}

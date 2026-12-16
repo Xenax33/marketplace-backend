@@ -41,7 +41,7 @@ class TestCreateSuperuser:
 
         assert user.is_staff
         assert user.is_superuser
-        assert user.phone_verified_at is not None
+        assert user.email_verified_at is not None
 
     def test_rejects_non_staff(self):
         with pytest.raises(ValueError, match='is_staff=True'):
@@ -79,19 +79,19 @@ class TestGetByNaturalKey:
 class TestRegister:
     def test_creates_unverified_user_with_hashed_password(self):
         user = User.objects.register(
-            phone_number='+14155550111', username='newbie', password='pass-1'
+            email='newbie@example.com', username='newbie', password='pass-1'
         )
 
         assert user.pk is not None
-        assert user.phone_verified_at is None
+        assert user.email_verified_at is None
         assert user.check_password('pass-1')
         assert not user.is_staff
 
     def test_overwrites_existing_unverified_account(self):
-        existing = UserFactory(phone_verified_at=None, username='old')
+        existing = UserFactory(email_verified_at=None, username='old')
 
         user = User.objects.register(
-            phone_number=existing.phone_number,
+            email=existing.email.upper(),
             username='renamed',
             password='pass-2',
         )
@@ -103,11 +103,11 @@ class TestRegister:
         assert User.all_objects.count() == 1
 
     def test_restores_a_soft_deleted_unverified_account(self):
-        existing = UserFactory(phone_verified_at=None)
+        existing = UserFactory(email_verified_at=None)
         existing.soft_delete()
 
         user = User.objects.register(
-            phone_number=existing.phone_number,
+            email=existing.email.upper(),
             username='back',
             password='pass-3',
         )
