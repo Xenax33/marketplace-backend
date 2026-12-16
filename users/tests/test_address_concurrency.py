@@ -1,9 +1,6 @@
-import threading
-
 import pytest
-from django.core.exceptions import ValidationError
-from django.db import connection
 
+from core.tests.helpers import run_in_parallel
 from users.models import Address
 from users.tests.factories import UserFactory
 
@@ -22,28 +19,12 @@ ADDRESS_FIELDS = {
 class TestAddressCreateConcurrency:
     def test_parallel_creates_store_only_one_address(self):
         user = UserFactory()
-        barrier = threading.Barrier(PARALLEL_REQUESTS)
-        outcomes = []
 
-        def create_address():
-            try:
-                barrier.wait()
-                Address.objects.create_for_user(user, **ADDRESS_FIELDS)
-                outcomes.append('created')
-            except ValidationError:
-                outcomes.append('rejected')
-            finally:
-                connection.close()
+        outcomes = run_in_parallel(
+            *[lambda: Address.objects.create_for_user(user, **ADDRESS_FIELDS)]
+            * PARALLEL_REQUESTS
+        )
 
-        threads = [
-            threading.Thread(target=create_address)
-            for _ in range(PARALLEL_REQUESTS)
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-
-        assert outcomes.count('created') == 1
-        assert outcomes.count('rejected') == PARALLEL_REQUESTS - 1
+        assert outcomes.count('ok') == 1
+        assert outcomes.count('ValidationError') == PARALLEL_REQUESTS - 1
         assert Address.objects.filter(user=user).count() == 1

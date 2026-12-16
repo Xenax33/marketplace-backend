@@ -14,17 +14,14 @@ pytestmark = pytest.mark.django_db
 ME_URL = reverse('me')
 
 
-def public_profile_url(username):
-    return reverse('public_profile', args=[username])
-
-
 class TestMe:
     def test_returns_own_profile(self, auth_client, user):
         response = auth_client.get(ME_URL)
 
         assert response.status_code == status.HTTP_200_OK
+        assert response.data['email'] == user.email
         assert response.data['username'] == user.username
-        assert response.data['phone_number'] == str(user.phone_number)
+        assert response.data['phone_number'] == ''
         assert response.data['avatar'] is None
 
     def test_requires_authentication(self, api_client):
@@ -46,13 +43,54 @@ class TestMe:
         user.refresh_from_db()
         assert user.bio == 'Selling vintage cameras.'
 
-    def test_ignores_phone_number_changes(self, auth_client, user):
-        original_phone = str(user.phone_number)
+    def test_ignores_email_changes(self, auth_client, user):
+        original_email = user.email
 
-        auth_client.patch(ME_URL, {'phone_number': '+14155550177'})
+        response = auth_client.patch(ME_URL, {'email': 'new@example.com'})
 
+        assert response.status_code == status.HTTP_200_OK
         user.refresh_from_db()
-        assert str(user.phone_number) == original_phone
+        assert user.email == original_email
+
+    @pytest.mark.parametrize(
+        ('raw', 'stored'),
+        [
+            ('+923001234567', '+923001234567'),
+            ('+92 300 1234567', '+923001234567'),
+            ('+1 (415) 555-0123', '+14155550123'),
+        ],
+    )
+    def test_sets_an_optional_phone_number(
+        self, auth_client, user, raw, stored
+    ):
+        response = auth_client.patch(ME_URL, {'phone_number': raw})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['phone_number'] == stored
+        user.refresh_from_db()
+        assert str(user.phone_number) == stored
+
+    @pytest.mark.parametrize(
+        'raw',
+        ['+92300abcdefg', '+92 300 1234567 ext. 5', '03001234567', '+92300'],
+    )
+    def test_rejects_a_malformed_phone_number(self, auth_client, user, raw):
+        response = auth_client.patch(ME_URL, {'phone_number': raw})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert set(response.data) == {'phone_number'}
+        user.refresh_from_db()
+        assert not user.phone_number
+
+    def test_empty_phone_number_clears_it(self, auth_client, user):
+        user.phone_number = '+923001234567'
+        user.save(update_fields=['phone_number'])
+
+        response = auth_client.patch(ME_URL, {'phone_number': ''})
+
+        assert response.status_code == status.HTTP_200_OK
+        user.refresh_from_db()
+        assert not user.phone_number
 
     def test_allows_changing_case_of_own_username(self, auth_client, user):
         response = auth_client.patch(
@@ -82,7 +120,6 @@ class TestMe:
             ('username', 'a' * 151),
             ('first_name', 'a' * 151),
             ('last_name', 'a' * 151),
-            ('email', 'not-an-email'),
         ],
     )
     def test_rejects_invalid_values(self, auth_client, user, field, value):
@@ -214,8 +251,11 @@ class TestMe:
 
 
 class TestPublicProfile:
+    def profile_url(self, username):
+        return reverse('public_profile', args=[username])
+
     def test_returns_public_fields_only(self, api_client, user):
-        response = api_client.get(public_profile_url(user.username))
+        response = api_client.get(self.profile_url(user.username))
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data['username'] == user.username
@@ -223,28 +263,28 @@ class TestPublicProfile:
         assert 'email' not in response.data
 
     def test_unknown_username_returns_404(self, api_client):
-        response = api_client.get(public_profile_url('nobody'))
+        response = api_client.get(self.profile_url('nobody'))
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_deleted_user_returns_404(self, api_client, user):
         user.soft_delete()
 
-        response = api_client.get(public_profile_url(user.username))
+        response = api_client.get(self.profile_url(user.username))
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_unverified_user_returns_404(self, api_client):
         unverified = UserFactory(unverified=True)
 
-        response = api_client.get(public_profile_url(unverified.username))
+        response = api_client.get(self.profile_url(unverified.username))
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_returns_absolute_avatar_url(self, api_client, user):
         user.avatar.save('face.png', ContentFile(b'face'))
 
-        response = api_client.get(public_profile_url(user.username))
+        response = api_client.get(self.profile_url(user.username))
 
         assert response.data['avatar'] == (
             f'http://testserver/media/{user.avatar.name}'
@@ -252,4 +292,4 @@ class TestPublicProfile:
 
     def test_uses_one_query(self, api_client, user, django_assert_num_queries):
         with django_assert_num_queries(1):
-            api_client.get(public_profile_url(user.username))
+            api_client.get(self.profile_url(user.username))

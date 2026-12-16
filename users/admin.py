@@ -152,7 +152,7 @@ class AddressAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
         'full_name',
         'city',
         'user__username',
-        'user__phone_number',
+        'user__email',
     )
     raw_id_fields = ('user',)
     ordering = ('-created_at',)
