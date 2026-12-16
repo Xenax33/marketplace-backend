@@ -16,9 +16,9 @@ urlpatterns = [
         CategoryListAPIView.as_view(),
         name='category_list',
     ),
-    path('products/', ProductListAPIView.as_view(), name='product_list'),
+    path('', ProductListAPIView.as_view(), name='product_list'),
     path(
-        'products/<int:pk>/',
+        '<int:pk>/',
         ProductRetrieveAPIView.as_view(),
         name='product_detail',
     ),
