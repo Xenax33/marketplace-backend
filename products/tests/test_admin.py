@@ -1,8 +1,7 @@
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.tests.helpers import count_queries
 from products.models import Category, ProductImage
 from products.tests.factories import (
     CategoryFactory,
@@ -17,17 +16,17 @@ CATEGORY_ADD = reverse('admin:products_category_add')
 CATEGORY_CHANGELIST = reverse('admin:products_category_changelist')
 
 
-def count_queries(client, url):
-    with CaptureQueriesContext(connection) as context:
-        client.get(url)
-    return len(context.captured_queries)
-
-
-def category_change_url(category):
-    return reverse('admin:products_category_change', args=[category.pk])
-
-
 class TestProductAdmin:
+    def test_search_finds_products_by_seller_email(self, admin_client):
+        product = ProductFactory(seller__email='seller@example.com')
+        ProductFactory()
+
+        response = admin_client.get(
+            PRODUCT_CHANGELIST, {'q': 'seller@example.com'}
+        )
+
+        assert list(response.context['cl'].result_list) == [product]
+
     def test_changelist_has_no_n_plus_one(self, admin_client):
         ProductFactory()
         queries_with_one = count_queries(admin_client, PRODUCT_CHANGELIST)
@@ -52,6 +51,9 @@ class TestProductAdmin:
 
 
 class TestCategoryAdmin:
+    def change_url(self, category):
+        return reverse('admin:products_category_change', args=[category.pk])
+
     def test_creates_category(self, admin_client):
         response = admin_client.post(
             CATEGORY_ADD, {'name': 'Gadgets', 'slug': 'gadgets'}
@@ -95,7 +97,7 @@ class TestCategoryAdmin:
         category = CategoryFactory(name='Gadgets', slug='gadgets')
 
         response = admin_client.post(
-            category_change_url(category),
+            self.change_url(category),
             {'name': 'Gadgets & Gizmos', 'slug': 'gadgets'},
         )
 
@@ -108,7 +110,7 @@ class TestCategoryAdmin:
         category = CategoryFactory(slug='gadgets')
 
         response = admin_client.post(
-            category_change_url(category),
+            self.change_url(category),
             {'name': category.name, 'slug': 'taken'},
         )
 

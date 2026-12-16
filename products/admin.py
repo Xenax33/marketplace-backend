@@ -34,7 +34,7 @@ class ProductAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
     )
     list_filter = ('status', 'condition', 'category')
     list_select_related = ('seller', 'category')
-    search_fields = ('title', 'seller__username', 'seller__phone_number')
+    search_fields = ('title', 'seller__username', 'seller__email')
     raw_id_fields = ('seller',)
     ordering = ('-created_at',)
     readonly_fields = ('created_at', 'updated_at', 'deleted_at')
