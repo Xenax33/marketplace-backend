@@ -1,20 +1,13 @@
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.tests.helpers import count_queries
 from orders.tests.factories import OrderFactory, OrderItemFactory
 
 pytestmark = pytest.mark.django_db
 
 ORDER_CHANGELIST = reverse('admin:orders_order_changelist')
 ORDER_ITEM_CHANGELIST = reverse('admin:orders_orderitem_changelist')
-
-
-def count_queries(client, url):
-    with CaptureQueriesContext(connection) as context:
-        client.get(url)
-    return len(context.captured_queries)
 
 
 class TestOrderAdmin:
