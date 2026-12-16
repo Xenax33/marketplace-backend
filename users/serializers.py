@@ -165,6 +165,7 @@ class DetailSerializer(serializers.Serializer):
 
 
 class MeSerializer(BaseModelSerializer):
+    phone_number = StrictPhoneNumberField(required=False, allow_blank=True)
     avatar = serializers.ImageField(
         required=False, allow_null=True, validators=[validate_image]
     )
@@ -172,16 +173,16 @@ class MeSerializer(BaseModelSerializer):
     class Meta:
         model = User
         fields = (
-            'phone_number',
+            'email',
             'username',
+            'phone_number',
             'first_name',
             'last_name',
-            'email',
             'bio',
             'avatar',
             'date_joined',
         )
-        read_only_fields = ('phone_number', 'date_joined')
+        read_only_fields = ('email', 'date_joined')
         extra_kwargs = {
             'username': {'validators': [UnicodeUsernameValidator()]},
         }
@@ -191,7 +192,7 @@ class MeSerializer(BaseModelSerializer):
             user = copy(self.instance)
             user.username = attrs['username']
             user.clean()
-            user.validate_unique(exclude={'phone_number'})
+            user.validate_unique(exclude={'email'})
         return attrs
 
 

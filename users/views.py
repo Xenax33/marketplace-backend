@@ -64,7 +64,7 @@ class MeAPIView(RetrieveUpdateDestroyAPIView):
 
 class PublicProfileAPIView(RetrieveAPIView):
     queryset = User.objects.filter(
-        is_active=True, phone_verified_at__isnull=False
+        is_active=True, email_verified_at__isnull=False
     )
     serializer_class = PublicProfileSerializer
     permission_classes = (AllowAny,)
