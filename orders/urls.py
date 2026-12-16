@@ -10,9 +10,9 @@ from orders.views import (
 
 urlpatterns = [
     path('checkout/', CheckoutAPIView.as_view(), name='checkout'),
-    path('orders/', BuyerOrderListAPIView.as_view(), name='order_list'),
+    path('', BuyerOrderListAPIView.as_view(), name='order_list'),
     path(
-        'orders/<int:pk>/',
+        '<int:pk>/',
         BuyerOrderRetrieveAPIView.as_view(),
         name='order_detail',
     ),
