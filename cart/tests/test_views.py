@@ -13,18 +13,18 @@ CART_URL = reverse('cart_detail')
 ADD_URL = reverse('cart_item_create')
 
 
-def item_url(item):
-    return reverse('cart_item_detail', args=[item.pk])
+class CartAPITest:
+    def item_url(self, item):
+        return reverse('cart_item_detail', args=[item.pk])
+
+    def add(self, client, product, quantity=None):
+        payload = {'product': product.pk}
+        if quantity is not None:
+            payload['quantity'] = quantity
+        return client.post(ADD_URL, payload)
 
 
-def add(client, product, quantity=None):
-    payload = {'product': product.pk}
-    if quantity is not None:
-        payload['quantity'] = quantity
-    return client.post(ADD_URL, payload)
-
-
-class TestCart:
+class TestCart(CartAPITest):
     def test_returns_cart_grouped_by_seller(self, auth_client, user):
         item = CartItemFactory(
             user=user, quantity=2, product=ProductFactory(quantity=5)
@@ -80,11 +80,11 @@ class TestCart:
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-class TestAddToCart:
+class TestAddToCart(CartAPITest):
     def test_adds_product_with_default_quantity(self, auth_client, user):
         product = ProductFactory(quantity=3)
 
-        response = add(auth_client, product)
+        response = self.add(auth_client, product)
 
         assert response.status_code == status.HTTP_201_CREATED
         item = CartItem.objects.get(user=user)
@@ -93,8 +93,8 @@ class TestAddToCart:
     def test_adding_again_increases_quantity(self, auth_client, user):
         product = ProductFactory(quantity=5)
 
-        add(auth_client, product, 2)
-        response = add(auth_client, product, 3)
+        self.add(auth_client, product, 2)
+        response = self.add(auth_client, product, 3)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert CartItem.objects.get(user=user).quantity == 5
@@ -103,13 +103,13 @@ class TestAddToCart:
         product = ProductFactory(quantity=3)
         CartItemFactory(user=user, product=product, quantity=2)
 
-        response = add(auth_client, product, 2)
+        response = self.add(auth_client, product, 2)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'Only 3 available (2 already' in str(response.data['quantity'])
 
     def test_rejects_own_product(self, auth_client, user):
-        response = add(auth_client, ProductFactory(seller=user))
+        response = self.add(auth_client, ProductFactory(seller=user))
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'your own product' in str(response.data['product'])
@@ -119,7 +119,7 @@ class TestAddToCart:
         [{'status': Product.Status.HIDDEN}, {'quantity': 0}],
     )
     def test_rejects_unavailable_product(self, auth_client, product_kwargs):
-        response = add(auth_client, ProductFactory(**product_kwargs))
+        response = self.add(auth_client, ProductFactory(**product_kwargs))
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'not available' in str(response.data['product'])
@@ -128,21 +128,21 @@ class TestAddToCart:
         product = ProductFactory()
         product.delete()
 
-        response = add(auth_client, product)
+        response = self.add(auth_client, product)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'product' in response.data
 
     @pytest.mark.parametrize('quantity', [0, -1, 'abc'])
     def test_rejects_invalid_quantity(self, auth_client, quantity):
-        response = add(auth_client, ProductFactory(), quantity)
+        response = self.add(auth_client, ProductFactory(), quantity)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert set(response.data) == {'quantity'}
         assert not CartItem.objects.exists()
 
     def test_accepts_exactly_the_available_stock(self, auth_client, user):
-        response = add(auth_client, ProductFactory(quantity=3), 3)
+        response = self.add(auth_client, ProductFactory(quantity=3), 3)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert CartItem.objects.get(user=user).quantity == 3
@@ -173,13 +173,13 @@ class TestAddToCart:
         product = ProductFactory()
         make_unavailable(product)
 
-        response = add(auth_client, product)
+        response = self.add(auth_client, product)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'product' in response.data
 
     def test_requires_authentication(self, api_client):
-        response = add(api_client, ProductFactory())
+        response = self.add(api_client, ProductFactory())
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         assert not CartItem.objects.exists()
@@ -188,17 +188,17 @@ class TestAddToCart:
         product = ProductFactory(quantity=5)
         CartItemFactory(user=user, product=product, quantity=4).delete()
 
-        response = add(auth_client, product, 1)
+        response = self.add(auth_client, product, 1)
 
         assert response.status_code == status.HTTP_201_CREATED
         assert CartItem.objects.get(user=user).quantity == 1
 
 
-class TestUpdateCartItem:
+class TestUpdateCartItem(CartAPITest):
     def test_sets_quantity(self, auth_client, user):
         item = CartItemFactory(user=user, product=ProductFactory(quantity=5))
 
-        response = auth_client.patch(item_url(item), {'quantity': 4})
+        response = auth_client.patch(self.item_url(item), {'quantity': 4})
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data['quantity'] == 4
@@ -208,7 +208,7 @@ class TestUpdateCartItem:
     def test_rejects_more_than_stock(self, auth_client, user):
         item = CartItemFactory(user=user, product=ProductFactory(quantity=2))
 
-        response = auth_client.patch(item_url(item), {'quantity': 3})
+        response = auth_client.patch(self.item_url(item), {'quantity': 3})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'Only 2 available' in str(response.data['quantity'])
@@ -216,14 +216,14 @@ class TestUpdateCartItem:
     def test_put_is_not_allowed(self, auth_client, user):
         item = CartItemFactory(user=user)
 
-        response = auth_client.put(item_url(item), {'quantity': 1})
+        response = auth_client.put(self.item_url(item), {'quantity': 1})
 
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
     def test_delete_soft_deletes(self, auth_client, user):
         item = CartItemFactory(user=user)
 
-        response = auth_client.delete(item_url(item))
+        response = auth_client.delete(self.item_url(item))
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
         assert CartItem.all_objects.get(pk=item.pk).is_deleted
@@ -232,8 +232,8 @@ class TestUpdateCartItem:
         item = CartItemFactory(quantity=1)
 
         responses = [
-            auth_client.patch(item_url(item), {'quantity': 2}),
-            auth_client.delete(item_url(item)),
+            auth_client.patch(self.item_url(item), {'quantity': 2}),
+            auth_client.delete(self.item_url(item)),
         ]
 
         assert all(
@@ -248,7 +248,9 @@ class TestUpdateCartItem:
     def test_rejects_invalid_quantity(self, auth_client, user, quantity):
         item = CartItemFactory(user=user, quantity=1)
 
-        response = auth_client.patch(item_url(item), {'quantity': quantity})
+        response = auth_client.patch(
+            self.item_url(item), {'quantity': quantity}
+        )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         item.refresh_from_db()
@@ -257,7 +259,7 @@ class TestUpdateCartItem:
     def test_accepts_exactly_the_available_stock(self, auth_client, user):
         item = CartItemFactory(user=user, product=ProductFactory(quantity=4))
 
-        response = auth_client.patch(item_url(item), {'quantity': 4})
+        response = auth_client.patch(self.item_url(item), {'quantity': 4})
 
         assert response.status_code == status.HTTP_200_OK
 
@@ -265,14 +267,14 @@ class TestUpdateCartItem:
         item = CartItemFactory(user=user)
         item.delete()
 
-        response = auth_client.patch(item_url(item), {'quantity': 2})
+        response = auth_client.patch(self.item_url(item), {'quantity': 2})
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_requires_authentication(self, api_client):
         item = CartItemFactory(quantity=1)
 
-        response = api_client.patch(item_url(item), {'quantity': 2})
+        response = api_client.patch(self.item_url(item), {'quantity': 2})
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
         item.refresh_from_db()
