@@ -1,10 +1,8 @@
-import threading
-
 import pytest
-from django.db import connection
 
 from chat.models import Conversation, Message
 from chat.tests.factories import ConversationFactory
+from core.tests.helpers import run_in_parallel
 from notifications.models import Notification
 from products.tests.factories import ProductFactory
 from users.tests.factories import UserFactory
@@ -12,35 +10,21 @@ from users.tests.factories import UserFactory
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def run_in_parallel(job, count):
-    barrier = threading.Barrier(count)
-
-    def run():
-        try:
-            barrier.wait()
-            job()
-        finally:
-            connection.close()
-
-    threads = [threading.Thread(target=run) for _ in range(count)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-
 class TestChatConcurrency:
     def test_parallel_chat_starts_share_one_conversation(self):
         buyer = UserFactory()
         product = ProductFactory()
 
-        run_in_parallel(
-            lambda: Conversation.objects.start(
-                buyer, product, 'Still available?'
-            ),
-            count=2,
+        outcomes = run_in_parallel(
+            *[
+                lambda: Conversation.objects.start(
+                    buyer, product, 'Still available?'
+                )
+            ]
+            * 2
         )
 
+        assert outcomes == ['ok', 'ok']
         assert (
             Conversation.objects.filter(buyer=buyer, product=product).count()
             == 1
@@ -50,12 +34,15 @@ class TestChatConcurrency:
     def test_parallel_messages_send_one_notification(self):
         conversation = ConversationFactory()
 
-        run_in_parallel(
-            lambda: Conversation.objects.get(pk=conversation.pk).send_message(
-                conversation.buyer, 'Hello?'
-            ),
-            count=3,
+        outcomes = run_in_parallel(
+            *[
+                lambda: Conversation.objects.get(
+                    pk=conversation.pk
+                ).send_message(conversation.buyer, 'Hello?')
+            ]
+            * 3
         )
 
+        assert outcomes == ['ok', 'ok', 'ok']
         assert conversation.messages.count() == 3
         assert Notification.objects.count() == 1
