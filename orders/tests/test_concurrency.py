@@ -5,6 +5,11 @@ import pytest
 from cart.tests.factories import CartItemFactory
 from core.tests.helpers import run_in_parallel
 from orders.models import Order
+from orders.tests.factories import (
+    OrderFactory,
+    OrderItemFactory,
+    PaymentFactory,
+)
 from products.models import Product
 from products.tests.factories import ProductFactory
 from users.tests.factories import AddressFactory, UserFactory
@@ -52,3 +57,27 @@ class TestCheckoutConcurrency:
         assert Order.objects.count() == 1
         product.refresh_from_db()
         assert product.quantity == 8
+
+
+class TestStatusChangeConcurrency:
+    def test_buyer_cancel_and_seller_confirm_cannot_both_win(self):
+        order = OrderFactory()
+        PaymentFactory(order=order)
+        OrderItemFactory(order=order, quantity=1)
+
+        outcomes = run_in_parallel(
+            lambda: Order.objects.get(pk=order.pk).change_status(
+                Order.Status.CANCELLED,
+                order.buyer,
+                Order.BUYER_TRANSITIONS,
+            ),
+            lambda: Order.objects.get(pk=order.pk).change_status(
+                Order.Status.CONFIRMED,
+                order.seller,
+                Order.SELLER_TRANSITIONS,
+            ),
+        )
+
+        assert outcomes == ['ValidationError', 'ok']
+        order.refresh_from_db()
+        assert order.status_history.count() == 1

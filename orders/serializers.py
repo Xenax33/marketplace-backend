@@ -105,3 +105,31 @@ class OrderDetailSerializer(OrderListSerializer):
 
 class CheckoutResponseSerializer(serializers.Serializer):
     orders = OrderDetailSerializer(many=True, read_only=True)
+
+
+class OrderStatusUpdateSerializer(OrderDetailSerializer):
+    status = serializers.ChoiceField(choices=Order.Status.choices)
+    status_transitions = {}
+
+    def validate(self, attrs):
+        if 'status' not in attrs:
+            raise serializers.ValidationError(
+                {'status': ['This field is required.']}
+            )
+        return attrs
+
+    def update(self, instance, validated_data):
+        instance.change_status(
+            validated_data['status'],
+            changed_by=self.context['request'].user,
+            transitions=self.status_transitions,
+        )
+        return Order.objects.for_detail().get(pk=instance.pk)
+
+
+class SellerOrderSerializer(OrderStatusUpdateSerializer):
+    status_transitions = Order.SELLER_TRANSITIONS
+
+
+class BuyerOrderSerializer(OrderStatusUpdateSerializer):
+    status_transitions = Order.BUYER_TRANSITIONS

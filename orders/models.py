@@ -1,5 +1,6 @@
 from django.conf import settings
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django_countries.fields import CountryField
 from phonenumber_field.modelfields import PhoneNumberField
 
@@ -15,6 +16,15 @@ class Order(BaseModel):
         DISPATCHED = 'dispatched', 'Dispatched'
         DELIVERED = 'delivered', 'Delivered'
         CANCELLED = 'cancelled', 'Cancelled'
+
+    SELLER_TRANSITIONS = {
+        Status.PENDING: {Status.CONFIRMED, Status.CANCELLED},
+        Status.CONFIRMED: {Status.DISPATCHED, Status.CANCELLED},
+        Status.DISPATCHED: {Status.DELIVERED},
+    }
+    BUYER_TRANSITIONS = {
+        Status.PENDING: {Status.CANCELLED},
+    }
 
     buyer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -44,6 +54,45 @@ class Order(BaseModel):
 
     def __str__(self):
         return f'Order #{self.pk}'
+
+    def change_status(self, new_status, changed_by, transitions):
+        with transaction.atomic():
+            current_status = (
+                type(self)
+                .objects.select_for_update()
+                .values_list('status', flat=True)
+                .get(pk=self.pk)
+            )
+            if new_status not in transitions.get(current_status, set()):
+                raise ValidationError(
+                    {
+                        'status': (
+                            f"Can't change a {current_status} order "
+                            f'to {new_status}.'
+                        )
+                    }
+                )
+
+            self.status = new_status
+            self.save(update_fields=['status', 'updated_at'])
+            if new_status == self.Status.CANCELLED:
+                self.restore_stock()
+                self.payments.settle_cancellation()
+            elif new_status == self.Status.DELIVERED:
+                self.payments.collect_cash_on_delivery()
+            self.status_history.create(
+                from_status=current_status,
+                to_status=new_status,
+                changed_by=changed_by,
+            )
+
+    def restore_stock(self):
+        items = list(self.items.all())
+        products = Product.all_objects.lock_for_update(
+            {item.product_id for item in items}
+        )
+        for item in items:
+            products[item.product_id].add_stock(item.quantity)
 
 
 class OrderItem(BaseModel):
