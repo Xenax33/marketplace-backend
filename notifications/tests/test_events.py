@@ -16,17 +16,18 @@ TEST_CARD = {'number': '4242424242424242'}
 DECLINED_CARD = {'number': '4000000000000002'}
 
 
-def fill_cart(buyer, *sellers):
-    AddressFactory(user=buyer)
-    for seller in sellers:
-        product = ProductFactory(seller=seller, price=Decimal('10.00'))
-        CartItemFactory(user=buyer, product=product)
+class NotificationEventTest:
+    def fill_cart(self, buyer, *sellers):
+        AddressFactory(user=buyer)
+        for seller in sellers:
+            product = ProductFactory(seller=seller, price=Decimal('10.00'))
+            CartItemFactory(user=buyer, product=product)
 
 
-class TestCheckoutNotifications:
+class TestCheckoutNotifications(NotificationEventTest):
     def test_each_seller_is_told_about_their_new_order(self, user):
         first_seller, second_seller = UserFactory.create_batch(2)
-        fill_cart(user, first_seller, second_seller)
+        self.fill_cart(user, first_seller, second_seller)
 
         orders = Order.objects.checkout(
             user,
@@ -49,7 +50,7 @@ class TestCheckoutNotifications:
         assert first.is_read is False
 
     def test_failed_checkout_sends_nothing(self, user):
-        fill_cart(user, UserFactory())
+        self.fill_cart(user, UserFactory())
 
         with pytest.raises(ValidationError, match='declined'):
             Order.objects.checkout(
@@ -62,7 +63,7 @@ class TestCheckoutNotifications:
         assert not Notification.objects.exists()
 
 
-class TestStatusChangeNotifications:
+class TestStatusChangeNotifications(NotificationEventTest):
     def test_seller_changes_notify_the_buyer(self):
         order = OrderFactory()
         PaymentFactory(order=order)

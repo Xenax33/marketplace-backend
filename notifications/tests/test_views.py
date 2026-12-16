@@ -13,15 +13,15 @@ UNREAD_COUNT_URL = reverse('notification_unread_count')
 MARK_ALL_READ_URL = reverse('notification_mark_all_read')
 
 
-def detail_url(notification):
-    return reverse('notification_detail', args=[notification.pk])
+class NotificationAPITest:
+    def detail_url(self, notification):
+        return reverse('notification_detail', args=[notification.pk])
+
+    def result_ids(self, response):
+        return [item['id'] for item in response.data['results']]
 
 
-def result_ids(response):
-    return [item['id'] for item in response.data['results']]
-
-
-class TestNotificationList:
+class TestNotificationList(NotificationAPITest):
     def test_lists_only_mine_newest_first(self, auth_client, user):
         older = NotificationFactory(recipient=user)
         newer = NotificationFactory(recipient=user)
@@ -30,7 +30,7 @@ class TestNotificationList:
         response = auth_client.get(LIST_URL)
 
         assert response.status_code == status.HTTP_200_OK
-        assert result_ids(response) == [newer.pk, older.pk]
+        assert self.result_ids(response) == [newer.pk, older.pk]
         assert response.data['results'][0]['is_read'] is False
 
     def test_filters_by_read_state(self, auth_client, user):
@@ -40,8 +40,8 @@ class TestNotificationList:
         unread_response = auth_client.get(LIST_URL, {'is_read': 'false'})
         read_response = auth_client.get(LIST_URL, {'is_read': 'true'})
 
-        assert result_ids(unread_response) == [unread.pk]
-        assert result_ids(read_response) == [read.pk]
+        assert self.result_ids(unread_response) == [unread.pk]
+        assert self.result_ids(read_response) == [read.pk]
 
     def test_query_count_does_not_grow(
         self, auth_client, user, django_assert_num_queries
@@ -68,7 +68,7 @@ class TestNotificationList:
 
         response = auth_client.get(LIST_URL)
 
-        assert result_ids(response) == [kept.pk]
+        assert self.result_ids(response) == [kept.pk]
 
     def test_empty_list_when_no_notifications(self, auth_client):
         response = auth_client.get(LIST_URL)
@@ -76,7 +76,7 @@ class TestNotificationList:
         assert response.data['count'] == 0
 
 
-class TestUnreadCount:
+class TestUnreadCount(NotificationAPITest):
     def test_counts_only_my_unread(self, auth_client, user):
         NotificationFactory.create_batch(2, recipient=user)
         NotificationFactory(recipient=user, read_at=timezone.now())
@@ -110,17 +110,17 @@ class TestUnreadCount:
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-class TestMarkRead:
+class TestMarkRead(NotificationAPITest):
     def test_marks_one_read_and_unread(self, auth_client, user):
         notification = NotificationFactory(recipient=user)
 
         read = auth_client.patch(
-            detail_url(notification), {'is_read': True}, format='json'
+            self.detail_url(notification), {'is_read': True}, format='json'
         )
         notification.refresh_from_db()
         read_at = notification.read_at
         unread = auth_client.patch(
-            detail_url(notification), {'is_read': False}, format='json'
+            self.detail_url(notification), {'is_read': False}, format='json'
         )
 
         assert read.data['is_read'] is True
@@ -133,7 +133,7 @@ class TestMarkRead:
         notification = NotificationFactory(recipient=user)
 
         response = auth_client.patch(
-            detail_url(notification), {}, format='json'
+            self.detail_url(notification), {}, format='json'
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -143,7 +143,7 @@ class TestMarkRead:
         notification = NotificationFactory(recipient=user, message='Original')
 
         auth_client.patch(
-            detail_url(notification),
+            self.detail_url(notification),
             {'is_read': True, 'message': 'Edited'},
             format='json',
         )
@@ -155,7 +155,7 @@ class TestMarkRead:
         notification = NotificationFactory()
 
         response = auth_client.patch(
-            detail_url(notification), {'is_read': True}, format='json'
+            self.detail_url(notification), {'is_read': True}, format='json'
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -182,7 +182,7 @@ class TestMarkRead:
         notification = NotificationFactory(recipient=user)
 
         response = auth_client.patch(
-            detail_url(notification), {'is_read': value}, format='json'
+            self.detail_url(notification), {'is_read': value}, format='json'
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -192,13 +192,13 @@ class TestMarkRead:
     def test_marking_read_twice_keeps_first_read_time(self, auth_client, user):
         notification = NotificationFactory(recipient=user)
         auth_client.patch(
-            detail_url(notification), {'is_read': True}, format='json'
+            self.detail_url(notification), {'is_read': True}, format='json'
         )
         notification.refresh_from_db()
         first_read_at = notification.read_at
 
         auth_client.patch(
-            detail_url(notification), {'is_read': True}, format='json'
+            self.detail_url(notification), {'is_read': True}, format='json'
         )
 
         notification.refresh_from_db()
@@ -208,7 +208,7 @@ class TestMarkRead:
         notification = NotificationFactory(recipient=user)
 
         response = auth_client.put(
-            detail_url(notification), {'is_read': True}, format='json'
+            self.detail_url(notification), {'is_read': True}, format='json'
         )
 
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
@@ -232,7 +232,7 @@ class TestMarkRead:
         assert notification.read_at is None
 
 
-class TestNotificationStr:
+class TestNotificationStr(NotificationAPITest):
     def test_str(self):
         notification = NotificationFactory()
 
