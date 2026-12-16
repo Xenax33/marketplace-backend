@@ -9,7 +9,7 @@ from users.models import User
 class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
     list_display = (
         'username',
-        'phone_number',
+        'email',
         'is_active',
         'is_staff',
         'created_at',
@@ -32,10 +32,10 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
         'deleted_at',
     )
     fieldsets = (
-        (None, {'fields': ('phone_number', 'username', 'password')}),
+        (None, {'fields': ('email', 'username', 'password')}),
         (
             'Personal info',
-            {'fields': ('first_name', 'last_name', 'email', 'bio')},
+            {'fields': ('first_name', 'last_name', 'phone_number', 'bio')},
         ),
         (
             'Permissions',
@@ -68,7 +68,7 @@ class UserAdmin(SoftDeleteAdminMixin, DjangoUserAdmin):
             {
                 'classes': ('wide',),
                 'fields': (
-                    'phone_number',
+                    'email',
                     'username',
                     'usable_password',
                     'password1',

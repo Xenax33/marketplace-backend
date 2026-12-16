@@ -9,7 +9,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def deleted_user():
     user = User.objects.create_user(
-        phone_number='+14155550177',
+        email='ghost@example.com',
         username='Ghost',
         password='secret-pass-123',
     )
@@ -18,20 +18,26 @@ def deleted_user():
 
 
 class TestUserValidateUnique:
-    def test_rejects_phone_number_of_deleted_user(self, deleted_user):
-        candidate = User(
-            phone_number=deleted_user.phone_number, username='fresh'
-        )
+    def test_rejects_email_of_deleted_user(self, deleted_user):
+        candidate = User(email=deleted_user.email, username='fresh')
 
-        with pytest.raises(ValidationError, match='phone number') as error:
+        with pytest.raises(ValidationError, match='email') as error:
             candidate.validate_unique()
 
-        assert set(error.value.message_dict) == {'phone_number'}
+        assert set(error.value.message_dict) == {'email'}
+
+    def test_rejects_email_case_insensitively(self, deleted_user):
+        candidate = User(email='GHOST@Example.com', username='fresh')
+
+        with pytest.raises(ValidationError, match='email') as error:
+            candidate.validate_unique()
+
+        assert set(error.value.message_dict) == {'email'}
 
     def test_rejects_username_of_deleted_user_case_insensitively(
         self, deleted_user
     ):
-        candidate = User(phone_number='+14155550178', username='ghost')
+        candidate = User(email='fresh@example.com', username='ghost')
 
         with pytest.raises(ValidationError, match='username') as error:
             candidate.validate_unique()
@@ -39,7 +45,7 @@ class TestUserValidateUnique:
         assert set(error.value.message_dict) == {'username'}
 
     def test_accepts_unused_values(self, deleted_user):
-        User(phone_number='+14155550178', username='fresh').validate_unique()
+        User(email='fresh@example.com', username='fresh').validate_unique()
 
     def test_accepts_own_values_with_changed_username_case(self, user):
         user.username = user.username.upper()
@@ -47,21 +53,65 @@ class TestUserValidateUnique:
         user.validate_unique()
 
     def test_skips_excluded_fields(self, deleted_user):
-        candidate = User(
-            phone_number=deleted_user.phone_number, username='ghost'
-        )
+        candidate = User(email=deleted_user.email, username='ghost')
 
-        candidate.validate_unique(exclude={'phone_number', 'username'})
+        candidate.validate_unique(exclude={'email', 'username'})
 
-    def test_rejects_phone_number_and_username_of_live_user(self, user):
-        candidate = User(
-            phone_number=user.phone_number, username=user.username.upper()
-        )
+    def test_rejects_email_and_username_of_live_user(self, user):
+        candidate = User(email=user.email, username=user.username.upper())
 
         with pytest.raises(ValidationError, match='already exists') as error:
             candidate.validate_unique()
 
-        assert set(error.value.message_dict) == {'phone_number', 'username'}
+        assert set(error.value.message_dict) == {'email', 'username'}
+
+    def test_phone_numbers_may_be_shared(self, user):
+        user.phone_number = '+14155550190'
+        user.save(update_fields=['phone_number'])
+        candidate = User(
+            email='fresh@example.com',
+            username='fresh',
+            phone_number='+14155550190',
+        )
+
+        candidate.validate_unique()
+
+
+class TestUserClean:
+    @pytest.mark.parametrize(
+        ('raw', 'stored'),
+        [
+            ('Saad@Example.COM', 'saad@example.com'),
+            ('saad@example.com', 'saad@example.com'),
+        ],
+    )
+    def test_lowercases_the_email(self, raw, stored):
+        user = User(email=raw, username='saad')
+
+        user.clean()
+
+        assert user.email == stored
+
+
+class TestUserEmail:
+    @pytest.mark.parametrize(
+        'raw', ['not-an-email', 'saad@', '@example.com', 'saad example.com']
+    )
+    def test_full_clean_rejects_invalid_email(self, raw):
+        candidate = User(email=raw, username='fresh', password='x')
+
+        with pytest.raises(ValidationError, match='email') as error:
+            candidate.full_clean()
+
+        assert set(error.value.message_dict) == {'email'}
+
+    def test_full_clean_requires_an_email(self):
+        candidate = User(username='fresh', password='x')
+
+        with pytest.raises(ValidationError, match='email') as error:
+            candidate.full_clean()
+
+        assert set(error.value.message_dict) == {'email'}
 
 
 class TestUserPhoneNumber:
@@ -79,11 +129,24 @@ class TestUserPhoneNumber:
     )
     def test_is_stored_in_e164(self, raw, stored):
         user = User.objects.create_user(
-            phone_number=raw, username='fresh', password='secret-pass-123'
+            email='fresh@example.com',
+            username='fresh',
+            password='secret-pass-123',
+            phone_number=raw,
         )
 
         user.refresh_from_db()
         assert str(user.phone_number) == stored
+
+    def test_is_optional(self):
+        user = User.objects.create_user(
+            email='fresh@example.com',
+            username='fresh',
+            password='secret-pass-123',
+        )
+
+        user.full_clean()
+        assert not user.phone_number
 
     @pytest.mark.parametrize(
         'raw',
@@ -98,7 +161,10 @@ class TestUserPhoneNumber:
     )
     def test_full_clean_rejects_invalid_number(self, raw):
         candidate = User(
-            phone_number=raw, username='fresh', password='secret-pass-123'
+            email='fresh@example.com',
+            username='fresh',
+            password='secret-pass-123',
+            phone_number=raw,
         )
 
         with pytest.raises(ValidationError, match='phone number') as error:

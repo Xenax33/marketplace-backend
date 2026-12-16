@@ -6,31 +6,26 @@ from core.managers import SoftDeleteManager
 class UserManager(SoftDeleteManager, BaseUserManager):
     use_in_migrations = True
 
-    def create_user(
-        self, phone_number, username, password=None, **extra_fields
-    ):
+    def create_user(self, email, username, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', False)
         extra_fields.setdefault('is_superuser', False)
-        return self._create_user(
-            phone_number, username, password, **extra_fields
-        )
+        return self._create_user(email, username, password, **extra_fields)
 
-    def create_superuser(
-        self, phone_number, username, password=None, **extra_fields
-    ):
+    def create_superuser(self, email, username, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         if extra_fields['is_staff'] is not True:
             raise ValueError('Superuser must have is_staff=True.')
         if extra_fields['is_superuser'] is not True:
             raise ValueError('Superuser must have is_superuser=True.')
-        return self._create_user(
-            phone_number, username, password, **extra_fields
-        )
+        return self._create_user(email, username, password, **extra_fields)
 
-    def _create_user(self, phone_number, username, password, **extra_fields):
+    def get_by_natural_key(self, username):
+        return self.get(**{f'{self.model.USERNAME_FIELD}__iexact': username})
+
+    def _create_user(self, email, username, password, **extra_fields):
         user = self.model(
-            phone_number=phone_number,
+            email=self.normalize_email(email).lower(),
             username=self.model.normalize_username(username),
             **extra_fields,
         )

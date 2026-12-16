@@ -75,11 +75,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     'email',
-                    models.EmailField(
-                        blank=True,
-                        max_length=254,
-                        verbose_name='email address',
-                    ),
+                    models.EmailField(max_length=254, unique=True),
                 ),
                 (
                     'is_staff',
@@ -110,7 +106,7 @@ class Migration(migrations.Migration):
                 (
                     'phone_number',
                     phonenumber_field.modelfields.PhoneNumberField(
-                        max_length=128, region=None, unique=True
+                        blank=True, max_length=128, region=None
                     ),
                 ),
                 ('bio', models.TextField(blank=True)),
