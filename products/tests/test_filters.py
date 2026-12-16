@@ -14,36 +14,39 @@ PRODUCT_LIST_URL = reverse('product_list')
 MY_PRODUCTS_URL = reverse('my_product_list_create')
 
 
-def browse(api_client, **params):
-    return api_client.get(PRODUCT_LIST_URL, params)
+class ProductBrowseTest:
+    def browse(self, api_client, **params):
+        return api_client.get(PRODUCT_LIST_URL, params)
+
+    def result_ids(self, response):
+        return [product['id'] for product in response.data['results']]
 
 
-def result_ids(response):
-    return [product['id'] for product in response.data['results']]
-
-
-class TestSearch:
+class TestSearch(ProductBrowseTest):
     def test_matches_title_or_description_case_insensitively(self, api_client):
         in_title = ProductFactory(title='Vintage Leica camera')
         in_description = ProductFactory(description='A leica lens included.')
         ProductFactory(title='Mountain bike', description='Barely used.')
 
-        response = browse(api_client, search='LEICA')
+        response = self.browse(api_client, search='LEICA')
 
-        assert set(result_ids(response)) == {in_title.pk, in_description.pk}
+        assert set(self.result_ids(response)) == {
+            in_title.pk,
+            in_description.pk,
+        }
 
     def test_every_word_must_match(self, api_client):
         match = ProductFactory(title='iPhone 15 Pro')
         ProductFactory(title='iPhone 12')
 
-        response = browse(api_client, search='iphone 15')
+        response = self.browse(api_client, search='iphone 15')
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_no_match_returns_empty_page(self, api_client):
         ProductFactory(title='Mountain bike', description='Barely used.')
 
-        response = browse(api_client, search='piano')
+        response = self.browse(api_client, search='piano')
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data['count'] == 0
@@ -51,9 +54,9 @@ class TestSearch:
     def test_blank_search_returns_every_product(self, api_client):
         products = ProductFactory.create_batch(2)
 
-        response = browse(api_client, search='   ')
+        response = self.browse(api_client, search='   ')
 
-        assert sorted(result_ids(response)) == sorted(
+        assert sorted(self.result_ids(response)) == sorted(
             product.pk for product in products
         )
 
@@ -64,88 +67,88 @@ class TestSearch:
         )
         ProductFactory(title='Plain shirt', description='Soft fabric.')
 
-        response = browse(api_client, search=term)
+        response = self.browse(api_client, search=term)
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_never_returns_hidden_or_sold_out_products(self, api_client):
         ProductFactory(title='Leica camera', status=Product.Status.HIDDEN)
         ProductFactory(title='Leica lens', quantity=0)
 
-        response = browse(api_client, search='leica')
+        response = self.browse(api_client, search='leica')
 
-        assert result_ids(response) == []
+        assert self.result_ids(response) == []
 
 
-class TestFilters:
+class TestFilters(ProductBrowseTest):
     def test_by_category_slug(self, api_client):
         category = CategoryFactory(slug='cameras')
         match = ProductFactory(category=category)
         ProductFactory()
 
-        response = browse(api_client, category='cameras')
+        response = self.browse(api_client, category='cameras')
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_unknown_category_returns_empty_page(self, api_client):
         ProductFactory()
 
-        response = browse(api_client, category='no-such-category')
+        response = self.browse(api_client, category='no-such-category')
 
         assert response.status_code == status.HTTP_200_OK
-        assert result_ids(response) == []
+        assert self.result_ids(response) == []
 
     def test_by_price_range_inclusive(self, api_client):
         cheap = ProductFactory(price=Decimal('100.00'))
         mid = ProductFactory(price=Decimal('500.00'))
         ProductFactory(price=Decimal('900.01'))
 
-        response = browse(api_client, min_price='100', max_price='900')
+        response = self.browse(api_client, min_price='100', max_price='900')
 
-        assert set(result_ids(response)) == {cheap.pk, mid.pk}
+        assert set(self.result_ids(response)) == {cheap.pk, mid.pk}
 
     def test_by_min_price_only(self, api_client):
         ProductFactory(price=Decimal('99.99'))
         at_min = ProductFactory(price=Decimal('100.00'))
         above = ProductFactory(price=Decimal('5000.00'))
 
-        response = browse(api_client, min_price='100')
+        response = self.browse(api_client, min_price='100')
 
-        assert set(result_ids(response)) == {at_min.pk, above.pk}
+        assert set(self.result_ids(response)) == {at_min.pk, above.pk}
 
     def test_by_max_price_only_including_boundary(self, api_client):
         below = ProductFactory(price=Decimal('10.00'))
         at_max = ProductFactory(price=Decimal('900.00'))
         ProductFactory(price=Decimal('900.01'))
 
-        response = browse(api_client, max_price='900')
+        response = self.browse(api_client, max_price='900')
 
-        assert set(result_ids(response)) == {below.pk, at_max.pk}
+        assert set(self.result_ids(response)) == {below.pk, at_max.pk}
 
     def test_by_city_case_insensitively(self, api_client):
         match = ProductFactory(city='Lahore')
         ProductFactory(city='Karachi')
 
-        response = browse(api_client, city='lahore')
+        response = self.browse(api_client, city='lahore')
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_by_condition(self, api_client):
         new = ProductFactory(condition=Product.Condition.NEW)
         ProductFactory(condition=Product.Condition.USED)
 
-        response = browse(api_client, condition='new')
+        response = self.browse(api_client, condition='new')
 
-        assert result_ids(response) == [new.pk]
+        assert self.result_ids(response) == [new.pk]
 
     def test_by_seller_username(self, api_client):
         seller = UserFactory(username='saad')
         match = ProductFactory(seller=seller)
         ProductFactory()
 
-        response = browse(api_client, seller='Saad')
+        response = self.browse(api_client, seller='Saad')
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_filters_combine(self, api_client):
         category = CategoryFactory(slug='bikes')
@@ -153,9 +156,9 @@ class TestFilters:
         ProductFactory(category=category, city='Karachi')
         ProductFactory(city='Lahore')
 
-        response = browse(api_client, category='bikes', city='lahore')
+        response = self.browse(api_client, category='bikes', city='lahore')
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     @pytest.mark.parametrize(
         ('param', 'value'),
@@ -166,7 +169,7 @@ class TestFilters:
         ],
     )
     def test_invalid_values_return_400(self, api_client, param, value):
-        response = browse(api_client, **{param: value})
+        response = self.browse(api_client, **{param: value})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert param in response.data
@@ -177,88 +180,90 @@ class TestFilters:
         ProductFactory.create_batch(3, city='Lahore', title='Road bike')
 
         with django_assert_num_queries(3):
-            browse(api_client, city='lahore', search='bike', ordering='price')
+            self.browse(
+                api_client, city='lahore', search='bike', ordering='price'
+            )
 
     def test_min_price_above_max_price_returns_empty_page(self, api_client):
         ProductFactory(price=Decimal('50.00'))
 
-        response = browse(api_client, min_price='100', max_price='10')
+        response = self.browse(api_client, min_price='100', max_price='10')
 
         assert response.status_code == status.HTTP_200_OK
-        assert result_ids(response) == []
+        assert self.result_ids(response) == []
 
     def test_unknown_city_returns_empty_page(self, api_client):
         ProductFactory(city='Lahore')
 
-        response = browse(api_client, city='Atlantis')
+        response = self.browse(api_client, city='Atlantis')
 
         assert response.status_code == status.HTTP_200_OK
-        assert result_ids(response) == []
+        assert self.result_ids(response) == []
 
     def test_products_in_deleted_category_are_hidden(self, api_client):
         product = ProductFactory()
         product.category.soft_delete()
 
-        browse_response = browse(api_client)
+        browse_response = self.browse(api_client)
         detail_response = api_client.get(
             reverse('product_detail', args=[product.pk])
         )
 
-        assert result_ids(browse_response) == []
+        assert self.result_ids(browse_response) == []
         assert detail_response.status_code == status.HTTP_404_NOT_FOUND
 
 
-class TestOrdering:
+class TestOrdering(ProductBrowseTest):
     def test_defaults_to_newest_first(self, api_client):
         older = ProductFactory()
         newer = ProductFactory()
 
-        response = browse(api_client)
+        response = self.browse(api_client)
 
-        assert result_ids(response) == [newer.pk, older.pk]
+        assert self.result_ids(response) == [newer.pk, older.pk]
 
     def test_by_price_ascending_and_descending(self, api_client):
         expensive = ProductFactory(price=Decimal('900.00'))
         cheap = ProductFactory(price=Decimal('100.00'))
 
-        ascending = browse(api_client, ordering='price')
-        descending = browse(api_client, ordering='-price')
+        ascending = self.browse(api_client, ordering='price')
+        descending = self.browse(api_client, ordering='-price')
 
-        assert result_ids(ascending) == [cheap.pk, expensive.pk]
-        assert result_ids(descending) == [expensive.pk, cheap.pk]
+        assert self.result_ids(ascending) == [cheap.pk, expensive.pk]
+        assert self.result_ids(descending) == [expensive.pk, cheap.pk]
 
     def test_by_created_at_oldest_first(self, api_client):
         older = ProductFactory()
         newer = ProductFactory()
 
-        response = browse(api_client, ordering='created_at')
+        response = self.browse(api_client, ordering='created_at')
 
-        assert result_ids(response) == [older.pk, newer.pk]
+        assert self.result_ids(response) == [older.pk, newer.pk]
 
     def test_equal_prices_are_ordered_by_newest_id(self, api_client):
         first = ProductFactory(price=Decimal('50.00'))
         second = ProductFactory(price=Decimal('50.00'))
 
-        response = browse(api_client, ordering='price')
+        response = self.browse(api_client, ordering='price')
 
-        assert result_ids(response) == [second.pk, first.pk]
+        assert self.result_ids(response) == [second.pk, first.pk]
 
     def test_ignores_unknown_ordering_fields(self, api_client):
         ProductFactory()
 
-        response = browse(api_client, ordering='seller__password')
+        response = self.browse(api_client, ordering='seller__password')
 
         assert response.status_code == status.HTTP_200_OK
 
 
-class TestMyProductFilters:
+class TestMyProductFilters(ProductBrowseTest):
     def test_by_status(self, auth_client, user):
         hidden = ProductFactory(seller=user, status=Product.Status.HIDDEN)
         ProductFactory(seller=user)
 
         response = auth_client.get(MY_PRODUCTS_URL, {'status': 'hidden'})
 
-        assert result_ids(response) == [hidden.pk]
+        assert self.result_ids(response) == [hidden.pk]
 
     def test_by_title_search(self, auth_client, user):
         match = ProductFactory(seller=user, title='Oak dining table')
@@ -266,7 +271,7 @@ class TestMyProductFilters:
 
         response = auth_client.get(MY_PRODUCTS_URL, {'search': 'oak'})
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_search_never_returns_other_sellers_products(
         self, auth_client, user
@@ -276,7 +281,7 @@ class TestMyProductFilters:
 
         response = auth_client.get(MY_PRODUCTS_URL, {'search': 'oak'})
 
-        assert result_ids(response) == [own.pk]
+        assert self.result_ids(response) == [own.pk]
 
     def test_status_and_search_combine(self, auth_client, user):
         match = ProductFactory(
@@ -291,7 +296,7 @@ class TestMyProductFilters:
             MY_PRODUCTS_URL, {'status': 'hidden', 'search': 'oak'}
         )
 
-        assert result_ids(response) == [match.pk]
+        assert self.result_ids(response) == [match.pk]
 
     def test_invalid_status_returns_400(self, auth_client):
         response = auth_client.get(MY_PRODUCTS_URL, {'status': 'archived'})
@@ -299,12 +304,12 @@ class TestMyProductFilters:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-class TestPagination:
+class TestPagination(ProductBrowseTest):
     def test_splits_results_into_pages_of_twenty(self, api_client):
         ProductFactory.create_batch(21)
 
-        first_page = browse(api_client)
-        second_page = browse(api_client, page=2)
+        first_page = self.browse(api_client)
+        second_page = self.browse(api_client, page=2)
 
         assert first_page.data['count'] == 21
         assert len(first_page.data['results']) == 20
@@ -316,6 +321,6 @@ class TestPagination:
     def test_invalid_page_returns_404(self, api_client, page):
         ProductFactory()
 
-        response = browse(api_client, page=page)
+        response = self.browse(api_client, page=page)
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
