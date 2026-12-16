@@ -8,9 +8,9 @@ from chat.tests.factories import ConversationFactory
 from core.management.commands import seed
 from core.management.commands.seed import (
     AVATAR_COUNT,
-    DEMO_PHONE_NUMBER,
+    DEMO_EMAIL,
     PRODUCT_IMAGE_COUNT,
-    SEED_PHONE_PREFIX,
+    SEED_EMAIL_SUFFIX,
 )
 from notifications.models import Notification
 from orders.models import Order
@@ -72,17 +72,19 @@ def downloads(monkeypatch):
     return requested
 
 
-def seed_users():
-    return User.objects.filter(phone_number__startswith=SEED_PHONE_PREFIX)
+class SeedTest:
+    def seed_users(self):
+        return User.objects.filter(email__endswith=SEED_EMAIL_SUFFIX)
+
+    def share_records_with_a_seed_seller(self, user):
+        seed_seller = self.seed_users().exclude(email=DEMO_EMAIL).first()
+        OrderFactory(buyer=user, seller=seed_seller)
+        ConversationFactory(
+            buyer=user, product=ProductFactory(seller=seed_seller)
+        )
 
 
-def share_records_with_a_seed_seller(user):
-    seed_seller = seed_users().exclude(phone_number=DEMO_PHONE_NUMBER).first()
-    OrderFactory(buyer=user, seller=seed_seller)
-    ConversationFactory(buyer=user, product=ProductFactory(seller=seed_seller))
-
-
-class TestSeedGuards:
+class TestSeedGuards(SeedTest):
     def test_refuses_to_run_without_debug(self, settings):
         settings.DEBUG = False
 
@@ -93,19 +95,19 @@ class TestSeedGuards:
         self, debug, user
     ):
         call_command('seed', **SMALL_RUN)
-        seed_ids = set(seed_users().values_list('pk', flat=True))
-        share_records_with_a_seed_seller(user)
+        seed_ids = set(self.seed_users().values_list('pk', flat=True))
+        self.share_records_with_a_seed_seller(user)
 
         with pytest.raises(CommandError, match='Run with --force'):
             call_command('seed', **SMALL_RUN)
 
         assert Order.objects.filter(buyer=user).count() == 1
         assert Conversation.objects.filter(buyer=user).count() == 1
-        assert set(seed_users().values_list('pk', flat=True)) == seed_ids
+        assert set(self.seed_users().values_list('pk', flat=True)) == seed_ids
 
     def test_force_deletes_records_shared_with_real_users(self, debug, user):
         call_command('seed', **SMALL_RUN)
-        share_records_with_a_seed_seller(user)
+        self.share_records_with_a_seed_seller(user)
 
         call_command('seed', **{**SMALL_RUN, 'force': True})
 
@@ -117,23 +119,25 @@ class TestSeedGuards:
         with pytest.raises(CommandError, match='at least 2'):
             call_command('seed', **{**SMALL_RUN, 'users': 1})
 
-        assert not seed_users().exists()
+        assert not self.seed_users().exists()
 
     @pytest.mark.parametrize('option', ['products', 'orders', 'conversations'])
     def test_rejects_negative_counts(self, debug, option):
         with pytest.raises(CommandError, match='cannot be negative'):
             call_command('seed', **{**SMALL_RUN, option: -1})
 
-        assert not seed_users().exists()
+        assert not self.seed_users().exists()
 
 
-class TestSeedData:
+class TestSeedData(SeedTest):
     def test_creates_consistent_demo_data(self, debug):
         call_command('seed', **SMALL_RUN)
 
-        assert seed_users().count() == 6
-        assert seed_users().filter(username='seed_demo').exists()
-        assert Product.objects.filter(seller__in=seed_users()).count() == 20
+        assert self.seed_users().count() == 6
+        assert self.seed_users().filter(username='seed_demo').exists()
+        assert (
+            Product.objects.filter(seller__in=self.seed_users()).count() == 20
+        )
         assert Order.objects.exists()
         assert all(order.payments.exists() for order in Order.objects.all())
         assert all(
@@ -156,9 +160,12 @@ class TestSeedData:
             for index in range(PRODUCT_IMAGE_COUNT)
         )
         assert (
-            seed_users().exclude(avatar='').exclude(avatar=None).count() == 6
+            self.seed_users().exclude(avatar='').exclude(avatar=None).count()
+            == 6
         )
-        images = ProductImage.objects.filter(product__seller__in=seed_users())
+        images = ProductImage.objects.filter(
+            product__seller__in=self.seed_users()
+        )
         assert images.exists()
         assert all(
             image.image.name.startswith('products/seed-') for image in images
@@ -181,7 +188,10 @@ class TestSeedData:
     def test_each_seed_user_has_exactly_one_address(self, debug):
         call_command('seed', **SMALL_RUN)
 
-        assert all(user.addresses.count() == 1 for user in seed_users())
+        for user in self.seed_users():
+            [address] = user.addresses.all()
+            assert address.phone_number == user.phone_number
+            assert str(user.phone_number).startswith('+1650555')
 
     def test_zero_counts_create_only_users(self, debug):
         call_command(
@@ -189,41 +199,43 @@ class TestSeedData:
             **{**SMALL_RUN, 'products': 0, 'orders': 0, 'conversations': 0},
         )
 
-        assert seed_users().count() == SMALL_RUN['users']
+        assert self.seed_users().count() == SMALL_RUN['users']
         assert not Product.objects.exists()
         assert not Order.objects.exists()
         assert not Conversation.objects.exists()
 
     def test_same_random_seed_gives_same_data(self, debug):
         call_command('seed', **SMALL_RUN)
-        first = sorted(seed_users().values_list('username', flat=True))
+        first = sorted(self.seed_users().values_list('username', flat=True))
 
         call_command('seed', **SMALL_RUN)
-        second = sorted(seed_users().values_list('username', flat=True))
+        second = sorted(self.seed_users().values_list('username', flat=True))
 
         assert first == second
 
-    def test_seed_users_are_verified_and_in_the_reserved_range(self, debug):
+    def test_seed_users_are_verified_and_in_the_reserved_domain(self, debug):
         call_command('seed', **SMALL_RUN)
 
-        demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
-        assert demo.phone_verified_at is not None
+        demo = User.objects.get(email=DEMO_EMAIL)
+        assert demo.email_verified_at is not None
         assert all(
-            str(user.phone_number).startswith(SEED_PHONE_PREFIX)
-            and user.phone_verified_at is not None
-            for user in seed_users()
+            user.email.endswith(SEED_EMAIL_SUFFIX)
+            and user.email_verified_at is not None
+            for user in self.seed_users()
         )
 
 
-class TestReseeding:
+class TestReseeding(SeedTest):
     def test_running_again_replaces_previous_seed_data(self, debug):
         call_command('seed', **SMALL_RUN)
-        first_ids = set(seed_users().values_list('pk', flat=True))
+        first_ids = set(self.seed_users().values_list('pk', flat=True))
 
         call_command('seed', **SMALL_RUN)
 
-        assert seed_users().count() == 6
-        assert first_ids.isdisjoint(seed_users().values_list('pk', flat=True))
+        assert self.seed_users().count() == 6
+        assert first_ids.isdisjoint(
+            self.seed_users().values_list('pk', flat=True)
+        )
         assert not User.all_objects.filter(pk__in=first_ids).exists()
 
     def test_leaves_real_users_data_alone(self, debug, user):
@@ -251,6 +263,6 @@ class TestReseeding:
 
         call_command('seed', **SMALL_RUN)
 
-        demo = User.objects.get(phone_number=DEMO_PHONE_NUMBER)
+        demo = User.objects.get(email=DEMO_EMAIL)
         assert demo.username == 'seed_demo_1'
         assert User.objects.filter(pk=real_user.pk).exists()

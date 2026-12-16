@@ -23,13 +23,15 @@ from payments import gateway
 from payments.models import Payment
 from products.models import Category, Product, ProductImage
 from reviews.models import Review
-from users.constants import RESERVED_PHONE_PREFIX
+from users.constants import RESERVED_EMAIL_DOMAIN
 from users.models import OTP, Address, User
 
 SEED_PREFIX = 'seed_'
-SEED_PHONE_PREFIX = RESERVED_PHONE_PREFIX
+SEED_EMAIL_DOMAIN = RESERVED_EMAIL_DOMAIN
+SEED_EMAIL_SUFFIX = f'@{SEED_EMAIL_DOMAIN}'
+SEED_PHONE_PREFIX = '+1650555'
 DEMO_USERNAME = 'seed_demo'
-DEMO_PHONE_NUMBER = f'{SEED_PHONE_PREFIX}0000'
+DEMO_EMAIL = f'demo{SEED_EMAIL_SUFFIX}'
 SEED_PASSWORD = 'Marketplace-2026!'
 PRODUCT_IMAGE_COUNT = 30
 AVATAR_COUNT = 12
@@ -190,7 +192,7 @@ class Command(BaseCommand):
 
         seed_user_ids = list(
             User.all_objects.filter(
-                phone_number__startswith=SEED_PHONE_PREFIX
+                email__endswith=SEED_EMAIL_SUFFIX
             ).values_list('pk', flat=True)
         )
         shared_orders, shared_chats = self.count_shared_with_real_users(
@@ -232,8 +234,9 @@ class Command(BaseCommand):
                 f'Removed {removed} previous seed users. Created '
                 f'{len(users)} users, {len(products)} products, '
                 f'{len(orders)} orders, {len(conversations)} conversations. '
-                f'Log in as {DEMO_PHONE_NUMBER} (OTP is printed in the '
-                f'runserver console); admin password for seed users: '
+                f'Log in as {DEMO_EMAIL} (the code is emailed; with the '
+                f'console email backend it is printed in the runserver '
+                f'console); admin password for seed users: '
                 f'{SEED_PASSWORD}'
             )
         )
@@ -304,10 +307,8 @@ class Command(BaseCommand):
         ).hard_delete()
         Product.all_objects.filter(seller_id__in=user_ids).hard_delete()
         Address.all_objects.filter(user_id__in=user_ids).hard_delete()
-        seed_phones = User.all_objects.filter(pk__in=user_ids).values(
-            'phone_number'
-        )
-        OTP.all_objects.filter(phone_number__in=seed_phones).hard_delete()
+        seed_emails = User.all_objects.filter(pk__in=user_ids).values('email')
+        OTP.all_objects.filter(email__in=seed_emails).hard_delete()
         User.all_objects.filter(pk__in=user_ids).hard_delete()
         return len(user_ids)
 
@@ -317,18 +318,19 @@ class Command(BaseCommand):
             first_name = self.faker.first_name()
             last_name = self.faker.last_name()
             if index == 0:
-                username, phone_number = DEMO_USERNAME, DEMO_PHONE_NUMBER
+                username, email = DEMO_USERNAME, DEMO_EMAIL
             else:
                 username = f'{SEED_PREFIX}{first_name.lower()}{index}'
-                phone_number = f'{SEED_PHONE_PREFIX}{index:04d}'
+                email = f'user{index:02d}{SEED_EMAIL_SUFFIX}'
             user = User.objects.create_user(
-                phone_number=phone_number,
+                email=email,
+                phone_number=f'{SEED_PHONE_PREFIX}{index:04d}',
                 username=self.available_username(username),
                 password=SEED_PASSWORD,
                 first_name=first_name,
                 last_name=last_name,
                 bio=self.faker.sentence(nb_words=12),
-                phone_verified_at=timezone.now(),
+                email_verified_at=timezone.now(),
                 avatar=random.choice(avatars) if avatars else None,
             )
             self.create_address(user)
@@ -395,7 +397,7 @@ class Command(BaseCommand):
         return list(
             Product.objects.browsable()
             .filter(
-                seller__phone_number__startswith=SEED_PHONE_PREFIX,
+                seller__email__endswith=SEED_EMAIL_SUFFIX,
                 quantity__gt=0,
             )
             .exclude(seller_id=buyer.pk)
