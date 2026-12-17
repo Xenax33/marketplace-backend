@@ -1,6 +1,7 @@
 import pytest
 from django.core.files.storage import default_storage
 from django.core.management import CommandError, call_command
+from django.db.models import F
 
 from cart.models import CartItem
 from chat.models import Conversation
@@ -20,6 +21,7 @@ from products.tests.factories import ProductFactory
 from reviews.models import Review
 from users.models import User
 from users.tests.factories import UserFactory
+from wishlist.models import WishlistItem
 
 pytestmark = pytest.mark.django_db
 
@@ -145,6 +147,10 @@ class TestSeedData(SeedTest):
         )
         assert Notification.objects.exists()
         assert Conversation.objects.exists()
+        assert WishlistItem.objects.filter(user__in=self.seed_users()).exists()
+        assert not WishlistItem.objects.filter(
+            user_id=F('product__seller_id')
+        ).exists()
         assert all(
             review.order.status == Order.Status.DELIVERED
             for review in Review.objects.select_related('order')
@@ -247,7 +253,22 @@ class TestReseeding(SeedTest):
         own_product.refresh_from_db()
         assert own_product.quantity == 3
         assert not CartItem.objects.filter(product=own_product).exists()
+        assert not WishlistItem.objects.filter(product=own_product).exists()
         assert not Notification.objects.filter(recipient=user).exists()
+        assert User.objects.filter(pk=user.pk).exists()
+
+    def test_reseeding_drops_real_users_wishlist_items_on_seed_products(
+        self, debug, user
+    ):
+        call_command('seed', **SMALL_RUN)
+        seed_product = Product.objects.filter(
+            seller__in=self.seed_users()
+        ).first()
+        WishlistItem.objects.add(user, seed_product)
+
+        call_command('seed', **SMALL_RUN)
+
+        assert not WishlistItem.all_objects.filter(user=user).exists()
         assert User.objects.filter(pk=user.pk).exists()
 
     def test_real_user_with_a_seed_like_username_survives(self, debug):

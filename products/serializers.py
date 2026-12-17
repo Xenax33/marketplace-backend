@@ -91,6 +91,7 @@ class ProductListSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(slug_field='slug', read_only=True)
     seller = ProductSellerSerializer(read_only=True)
     cover_image = CoverImageField()
+    is_wishlisted = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Product
@@ -104,6 +105,7 @@ class ProductListSerializer(BaseModelSerializer):
             'category',
             'seller',
             'cover_image',
+            'is_wishlisted',
             'created_at',
         )
 

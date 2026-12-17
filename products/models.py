@@ -1,9 +1,10 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from core.managers import SoftDeleteManager
 from core.models import BaseModel
+from notifications.models import Notification
 from products.managers import ProductImageManager, ProductQuerySet
 
 
@@ -64,17 +65,54 @@ class Product(BaseModel):
     objects = SoftDeleteManager.from_queryset(ProductQuerySet)()
     all_objects = models.Manager.from_queryset(ProductQuerySet)()
 
-    soft_delete_cascade = ('images', 'cart_items')
+    soft_delete_cascade = ('images', 'cart_items', 'wishlist_items')
 
     def __str__(self):
         return self.title
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        product = super().from_db(db, field_names, values)
+        product._loaded_values = dict(zip(field_names, values, strict=True))
+        return product
 
     def save(self, *args, **kwargs):
         self.sync_status_with_quantity()
         update_fields = kwargs.get('update_fields')
         if update_fields is not None and 'quantity' in update_fields:
             kwargs['update_fields'] = {*update_fields, 'status'}
-        super().save(*args, **kwargs)
+        with transaction.atomic(savepoint=False):
+            super().save(*args, **kwargs)
+            self.notify_wishlist_changes()
+        self._loaded_values = {'status': self.status, 'price': self.price}
+
+    def notify_wishlist_changes(self):
+        loaded = getattr(self, '_loaded_values', None)
+        if loaded is None or self.is_deleted:
+            return
+        if self.status != self.Status.ACTIVE:
+            return
+        back_in_stock = loaded.get('status') == self.Status.SOLD_OUT
+        price_dropped = self.price < loaded.get('price', self.price)
+        if not (back_in_stock or price_dropped):
+            return
+        if not self.is_publicly_visible:
+            return
+        if back_in_stock:
+            Notification.objects.notify_wishlist_back_in_stock(self)
+        else:
+            Notification.objects.notify_wishlist_price_drop(
+                self, loaded['price']
+            )
+
+    @property
+    def is_publicly_visible(self):
+        return (
+            self.status != self.Status.HIDDEN
+            and self.seller.is_active
+            and not self.seller.is_deleted
+            and not self.category.is_deleted
+        )
 
     def add_stock(self, quantity):
         self.quantity += quantity

@@ -5,6 +5,7 @@ from rest_framework import status
 
 from notifications.models import Notification
 from notifications.tests.factories import NotificationFactory
+from products.tests.factories import ProductFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +33,22 @@ class TestNotificationList(NotificationAPITest):
         assert response.status_code == status.HTTP_200_OK
         assert self.result_ids(response) == [newer.pk, older.pk]
         assert response.data['results'][0]['is_read'] is False
+
+    def test_links_the_product_of_wishlist_notifications(
+        self, auth_client, user
+    ):
+        product = ProductFactory()
+        NotificationFactory(
+            recipient=user,
+            notification_type=Notification.Type.WISHLIST_PRICE_DROP,
+            product=product,
+        )
+        NotificationFactory(recipient=user)
+
+        response = auth_client.get(LIST_URL)
+
+        products = [item['product'] for item in response.data['results']]
+        assert products == [None, product.pk]
 
     def test_filters_by_read_state(self, auth_client, user):
         unread = NotificationFactory(recipient=user)

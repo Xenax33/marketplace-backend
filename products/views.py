@@ -40,11 +40,17 @@ class ProductListAPIView(ListAPIView):
     ordering_fields = ('price', 'created_at')
     ordering = ('-created_at',)
 
+    def get_queryset(self):
+        return super().get_queryset().with_wishlisted(self.request.user)
+
 
 class ProductRetrieveAPIView(RetrieveAPIView):
     queryset = Product.objects.viewable().with_card_relations()
     serializer_class = ProductDetailSerializer
     permission_classes = (AllowAny,)
+
+    def get_queryset(self):
+        return super().get_queryset().with_wishlisted(self.request.user)
 
 
 class MyProductQuerysetMixin:

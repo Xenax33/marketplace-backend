@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.db.models import Max
+from django.db.models import BooleanField, Exists, Max, OuterRef, Value
 
 from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 
@@ -37,6 +37,22 @@ class ProductQuerySet(SoftDeleteQuerySet):
             .order_by('pk')
         )
         return {product.pk: product for product in products}
+
+    def with_wishlisted(self, user):
+        if not user.is_authenticated:
+            return self.annotate(
+                is_wishlisted=Value(False, output_field=BooleanField())
+            )
+        wishlist_item = self.model._meta.get_field(
+            'wishlist_items'
+        ).related_model
+        return self.annotate(
+            is_wishlisted=Exists(
+                wishlist_item.objects.filter(
+                    user_id=user.pk, product_id=OuterRef('pk')
+                )
+            )
+        )
 
     def with_card_relations(self):
         return self.select_related('seller', 'category').with_images()

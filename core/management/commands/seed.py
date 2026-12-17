@@ -25,6 +25,7 @@ from products.models import Category, Product, ProductImage
 from reviews.models import Review
 from users.constants import RESERVED_EMAIL_DOMAIN
 from users.models import OTP, Address, User
+from wishlist.models import WishlistItem
 
 SEED_PREFIX = 'seed_'
 SEED_EMAIL_DOMAIN = RESERVED_EMAIL_DOMAIN
@@ -225,6 +226,7 @@ class Command(BaseCommand):
             products = self.create_products(options['products'], users, images)
             orders = self.create_orders(options['orders'], users)
             self.fill_carts(users)
+            self.fill_wishlists(users)
             conversations = self.create_conversations(
                 options['conversations'], users
             )
@@ -298,6 +300,9 @@ class Command(BaseCommand):
         OrderItem.all_objects.filter(involves_seed_order).hard_delete()
         Order.all_objects.filter(
             Q(buyer_id__in=user_ids) | Q(seller_id__in=user_ids)
+        ).hard_delete()
+        WishlistItem.all_objects.filter(
+            Q(user_id__in=user_ids) | Q(product__seller_id__in=user_ids)
         ).hard_delete()
         CartItem.all_objects.filter(
             Q(user_id__in=user_ids) | Q(product__seller_id__in=user_ids)
@@ -452,6 +457,14 @@ class Command(BaseCommand):
             choices = self.available_products(buyer)
             for product in random.sample(choices, k=min(len(choices), 3)):
                 CartItem.objects.add(buyer, product, 1)
+
+    def fill_wishlists(self, users):
+        for user in random.sample(users, k=min(len(users), 5)):
+            choices = self.available_products(user)
+            for product in random.sample(
+                choices, k=min(len(choices), random.randint(2, 4))
+            ):
+                WishlistItem.objects.add(user, product)
 
     def create_conversations(self, count, users):
         conversations = []
