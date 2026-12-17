@@ -1,4 +1,4 @@
-from django.db import models, transaction
+from django.db import transaction
 from django.db.models import Count, Max, OuterRef, Q, Subquery
 from django.utils import timezone
 
@@ -22,11 +22,7 @@ class ConversationQuerySet(SoftDeleteQuerySet):
         return (
             self.select_related('buyer', 'product__seller')
             .prefetch_related(
-                models.Prefetch(
-                    'product__images',
-                    queryset=ProductImage.objects.order_by('position'),
-                    to_attr='ordered_images',
-                )
+                ProductImage.objects.ordered_prefetch('product__images')
             )
             .annotate(
                 last_message_at=Max('messages__created_at'),
