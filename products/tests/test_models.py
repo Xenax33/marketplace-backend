@@ -149,3 +149,26 @@ class TestProductImageFile:
         image = ProductImageFactory()
 
         assert image.image.url == f'/media/{image.image.name}'
+
+
+class TestOrderedImagesPrefetch:
+    def test_images_come_back_by_position_without_deleted_ones(self):
+        product = ProductFactory()
+        second = ProductImageFactory(product=product, position=2)
+        first = ProductImageFactory(product=product, position=0)
+        ProductImageFactory(product=product, position=1).delete()
+
+        loaded = Product.objects.prefetch_related(
+            ProductImage.objects.ordered_prefetch('images')
+        ).get(pk=product.pk)
+
+        assert loaded.ordered_images == [first, second]
+
+    def test_works_through_a_relation(self):
+        image = ProductImageFactory()
+
+        loaded = ProductImage.objects.prefetch_related(
+            ProductImage.objects.ordered_prefetch('product__images')
+        ).get(pk=image.pk)
+
+        assert loaded.product.ordered_images == [image]

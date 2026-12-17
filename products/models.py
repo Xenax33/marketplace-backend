@@ -4,7 +4,7 @@ from django.db import models
 
 from core.managers import SoftDeleteManager
 from core.models import BaseModel
-from products.managers import ProductQuerySet
+from products.managers import ProductImageQuerySet, ProductQuerySet
 
 
 class Category(BaseModel):
@@ -89,6 +89,8 @@ class ProductImage(BaseModel):
     )
     image = models.ImageField(upload_to='products/')
     position = models.SmallIntegerField(default=0)
+
+    objects = SoftDeleteManager.from_queryset(ProductImageQuerySet)()
 
     def __str__(self):
         return f'Image {self.position} of product {self.product_id}'

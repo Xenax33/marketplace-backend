@@ -20,12 +20,17 @@ class ProductQuerySet(SoftDeleteQuerySet):
     def with_images(self):
         product_image = self.model._meta.get_field('images').related_model
         return self.prefetch_related(
-            models.Prefetch(
-                'images',
-                queryset=product_image.objects.order_by('position'),
-                to_attr='ordered_images',
-            )
+            product_image.objects.ordered_prefetch('images')
         )
 
     def with_card_relations(self):
         return self.select_related('seller', 'category').with_images()
+
+
+class ProductImageQuerySet(SoftDeleteQuerySet):
+    def ordered_prefetch(self, lookup):
+        return models.Prefetch(
+            lookup,
+            queryset=self.order_by('position'),
+            to_attr='ordered_images',
+        )
