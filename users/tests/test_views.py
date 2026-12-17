@@ -2,6 +2,7 @@ import pytest
 from django.urls import reverse
 from rest_framework import status
 
+from users.constants import RESERVED_EMAIL_DOMAIN
 from users.models import User
 from users.tests.factories import UserFactory
 from users.tests.helpers import code_in, wrong_code
@@ -145,6 +146,28 @@ class TestSignup(AuthAPITest):
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'password' in response.data
+
+    @pytest.mark.parametrize(
+        'email',
+        [
+            f'demo@{RESERVED_EMAIL_DOMAIN}',
+            f'Someone@{RESERVED_EMAIL_DOMAIN.upper()}',
+        ],
+    )
+    def test_rejects_the_reserved_demo_email_domain(self, email):
+        response = self.signup(email=email)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'reserved' in str(response.data['email'])
+        assert not User.all_objects.filter(username='newuser').exists()
+
+    def test_accepts_a_lookalike_domain(self):
+        response = self.signup(
+            email=f'demo@not{RESERVED_EMAIL_DOMAIN}',
+            password='Sunrise-Harbor-77!',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
 
     @pytest.mark.parametrize(
         'email',
