@@ -31,13 +31,7 @@ class CartItem(BaseModel):
     @property
     def unavailable_reason(self):
         product = self.product
-        is_publicly_visible = (
-            product.status != Product.Status.HIDDEN
-            and product.seller.is_active
-            and not product.seller.is_deleted
-            and not product.category.is_deleted
-        )
-        if not is_publicly_visible:
+        if not product.is_publicly_visible:
             return self.UnavailableReason.UNAVAILABLE
         if product.status == Product.Status.SOLD_OUT:
             return self.UnavailableReason.SOLD_OUT

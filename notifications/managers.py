@@ -62,3 +62,32 @@ class NotificationManager(
             ),
             order=order,
         )
+
+    def notify_wishlist_back_in_stock(self, product):
+        return self._notify_wishlisters(
+            product,
+            self.model.Type.WISHLIST_BACK_IN_STOCK,
+            f'"{product.title}" is back in stock.',
+        )
+
+    def notify_wishlist_price_drop(self, product, old_price):
+        return self._notify_wishlisters(
+            product,
+            self.model.Type.WISHLIST_PRICE_DROP,
+            f'"{product.title}" dropped from ${old_price:.2f} '
+            f'to ${product.price:.2f}.',
+        )
+
+    def _notify_wishlisters(self, product, notification_type, message):
+        recipient_ids = product.wishlist_items.filter(
+            user__is_active=True, user__deleted_at__isnull=True
+        ).values_list('user_id', flat=True)
+        return self.bulk_create(
+            self.model(
+                recipient_id=recipient_id,
+                notification_type=notification_type,
+                message=message,
+                product=product,
+            )
+            for recipient_id in recipient_ids
+        )

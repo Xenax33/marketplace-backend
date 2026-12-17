@@ -42,6 +42,7 @@ CUSTOM_APPS = [
     'products',
     'reviews',
     'users',
+    'wishlist',
 ]
 INSTALLED_APPS = DEFAULT_APPS + THIRD_PARTY_APPS + CUSTOM_APPS
 
@@ -181,6 +182,9 @@ SPECTACULAR_SETTINGS = {
         'PaymentStatusEnum': 'payments.models.Payment.Status',
         'CartUnavailableReasonEnum': 'cart.models.CartItem.UnavailableReason',
         'NotificationTypeEnum': 'notifications.models.Notification.Type',
+        'WishlistUnavailableReasonEnum': (
+            'wishlist.models.WishlistItem.UnavailableReason'
+        ),
     },
 }
 

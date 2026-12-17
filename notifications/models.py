@@ -16,6 +16,11 @@ class Notification(BaseModel):
         )
         NEW_MESSAGE = 'new_message', 'New message'
         NEW_REVIEW = 'new_review', 'New review'
+        WISHLIST_BACK_IN_STOCK = (
+            'wishlist_back_in_stock',
+            'Wishlist item back in stock',
+        )
+        WISHLIST_PRICE_DROP = 'wishlist_price_drop', 'Wishlist price drop'
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -33,6 +38,13 @@ class Notification(BaseModel):
     )
     conversation = models.ForeignKey(
         'chat.Conversation',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='notifications',
+    )
+    product = models.ForeignKey(
+        'products.Product',
         on_delete=models.SET_NULL,
         null=True,
         blank=True,

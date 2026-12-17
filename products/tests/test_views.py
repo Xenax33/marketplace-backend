@@ -14,6 +14,7 @@ from products.tests.factories import (
     ProductImageFactory,
 )
 from users.tests.factories import UserFactory
+from wishlist.tests.factories import WishlistItemFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -204,6 +205,63 @@ class TestProductDetail(ProductAPITest):
 
         with django_assert_num_queries(2):
             api_client.get(self.product_url(product))
+
+
+class TestIsWishlisted(ProductAPITest):
+    def test_list_marks_only_my_wishlisted_products(self, auth_client, user):
+        saved = ProductFactory()
+        saved_by_someone_else = ProductFactory()
+        WishlistItemFactory(user=user, product=saved)
+        WishlistItemFactory(product=saved_by_someone_else)
+
+        response = auth_client.get(PRODUCT_LIST_URL)
+
+        flags = {
+            product['id']: product['is_wishlisted']
+            for product in response.data['results']
+        }
+        assert flags == {saved.pk: True, saved_by_someone_else.pk: False}
+
+    def test_detail_shows_whether_i_saved_it(self, auth_client, user):
+        saved = ProductFactory()
+        WishlistItemFactory(user=user, product=saved)
+
+        saved_response = auth_client.get(self.product_url(saved))
+        other_response = auth_client.get(self.product_url(ProductFactory()))
+
+        assert saved_response.data['is_wishlisted'] is True
+        assert other_response.data['is_wishlisted'] is False
+
+    def test_removed_item_is_not_wishlisted(self, auth_client, user):
+        item = WishlistItemFactory(user=user)
+        item.delete()
+
+        response = auth_client.get(self.product_url(item.product))
+
+        assert response.data['is_wishlisted'] is False
+
+    def test_logged_out_users_see_false(self, api_client):
+        product = ProductFactory()
+        WishlistItemFactory(product=product)
+
+        list_response = api_client.get(PRODUCT_LIST_URL)
+        detail_response = api_client.get(self.product_url(product))
+
+        assert list_response.data['results'][0]['is_wishlisted'] is False
+        assert detail_response.data['is_wishlisted'] is False
+
+    def test_adds_no_queries_when_logged_in(
+        self, auth_client, user, django_assert_num_queries
+    ):
+        for _ in range(5):
+            product = ProductFactory()
+            ProductImageFactory(product=product)
+            WishlistItemFactory(user=user, product=product)
+
+        with django_assert_num_queries(3):
+            auth_client.get(PRODUCT_LIST_URL)
+        with django_assert_num_queries(2):
+            auth_client.get(self.product_url(product))
 
 
 class TestMyProducts(ProductAPITest):
