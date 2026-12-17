@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import transaction
 
 from core.managers import SoftDeleteManager, SoftDeleteQuerySet
 from products.models import ProductImage
@@ -11,11 +11,7 @@ class CartItemQuerySet(SoftDeleteQuerySet):
             self.filter(product__deleted_at__isnull=True)
             .select_related('product__seller', 'product__category')
             .prefetch_related(
-                models.Prefetch(
-                    'product__images',
-                    queryset=ProductImage.objects.order_by('position'),
-                    to_attr='ordered_images',
-                )
+                ProductImage.objects.ordered_prefetch('product__images')
             )
         )
 
