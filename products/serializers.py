@@ -73,6 +73,15 @@ class ProductImagePositionSerializer(ProductImageSerializer):
         extra_kwargs = {'position': {'min_value': 0}}
 
 
+class ProductSummarySerializer(BaseModelSerializer):
+    cover_image = CoverImageField()
+
+    class Meta:
+        model = Product
+        fields = ('id', 'title', 'price', 'status', 'cover_image')
+        read_only_fields = fields
+
+
 class ProductListSerializer(BaseModelSerializer):
     category = serializers.SlugRelatedField(slug_field='slug', read_only=True)
     seller = ProductSellerSerializer(read_only=True)

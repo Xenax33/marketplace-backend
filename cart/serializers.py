@@ -3,25 +3,19 @@ from rest_framework import serializers
 from cart.models import CartItem
 from core.serializers import BaseModelSerializer
 from products.models import Product
-from products.serializers import CoverImageField, ProductSellerSerializer
+from products.serializers import (
+    ProductSellerSerializer,
+    ProductSummarySerializer,
+)
 
 MONEY_FIELD_KWARGS = {'max_digits': 12, 'decimal_places': 2, 'read_only': True}
 
 
-class CartProductSerializer(BaseModelSerializer):
+class CartProductSerializer(ProductSummarySerializer):
     available_quantity = serializers.IntegerField(source='quantity')
-    cover_image = CoverImageField()
 
-    class Meta:
-        model = Product
-        fields = (
-            'id',
-            'title',
-            'price',
-            'status',
-            'available_quantity',
-            'cover_image',
-        )
+    class Meta(ProductSummarySerializer.Meta):
+        fields = (*ProductSummarySerializer.Meta.fields, 'available_quantity')
         read_only_fields = fields
 
 
